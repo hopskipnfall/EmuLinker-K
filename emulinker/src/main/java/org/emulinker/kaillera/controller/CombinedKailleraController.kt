@@ -25,12 +25,14 @@ import io.netty.channel.socket.nio.NioDatagramChannel
 import io.netty.util.concurrent.FastThreadLocal
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.emulinker.config.RuntimeFlags
 import org.emulinker.kaillera.access.AccessManager
 import org.emulinker.kaillera.controller.connectcontroller.protocol.ConnectMessage
 import org.emulinker.kaillera.controller.connectcontroller.protocol.ConnectMessage_PING
 import org.emulinker.kaillera.controller.connectcontroller.protocol.ConnectMessage_PONG
+import org.emulinker.kaillera.controller.connectcontroller.protocol.MalformedConnectMessageException
 import org.emulinker.kaillera.controller.connectcontroller.protocol.RequestPrivateKailleraPortRequest
 import org.emulinker.kaillera.controller.connectcontroller.protocol.RequestPrivateKailleraPortResponse
 import org.emulinker.kaillera.controller.v086.V086ClientHandler
@@ -104,41 +106,6 @@ class CombinedKailleraController(
             .log("Network transport: NIO (native epoll is unavailable)")
         }
         val group = MultiThreadIoEventLoopGroup(ioHandlerFactory)
-        Runtime.getRuntime()
-          .addShutdownHook(
-            thread(start = false) {
-              logger.atInfo().log("Received SIGTERM, shutting down gracefully.")
-              try {
-                server.announce(
-                  getStringOrNull("KailleraServerImpl.ServerShuttingDown")
-                    ?: "The server is shutting down",
-                  gamesAlso = true,
-                )
-                Thread.sleep(1_000)
-
-                for (handler in clientHandlers.values) {
-                  try {
-                    server.quit(
-                      handler.user,
-                      getStringOrNull("KailleraServerImpl.ServerShuttingDown")
-                        ?: "The server is shutting down",
-                    )
-                  } catch (e: Exception) {
-                    // One user failing to quit (for example one who already left) must not stop
-                    // everyone else from being notified.
-                    logger
-                      .atWarning()
-                      .withCause(e)
-                      .log("Failed to quit %s during shutdown", handler)
-                  }
-                }
-                // Give the server time to notify everyone they are being kicked.
-                Thread.sleep(1_000)
-              } finally {
-                nettyChannel.close()
-              }
-            }
-          )
 
         try {
           Bootstrap().apply {
@@ -148,13 +115,6 @@ class CombinedKailleraController(
             )
             option(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
             option(ChannelOption.SO_BROADCAST, true)
-            // All clients send at roughly the same moment every frame, and the thread that reads
-            // them can be paused (garbage collection, a busy core) for several milliseconds.
-            // Whatever does not fit in the socket buffer is dropped by the kernel and costs the
-            // client a retransmit timeout (a visible stall). The default of ~200 KB holds only a
-            // few hundred small datagrams, so ask for more. Linux silently caps this at twice
-            // `net.core.rmem_max`.
-            option(ChannelOption.SO_RCVBUF, REQUESTED_RECEIVE_BUFFER_BYTES)
             handler(
               object : io.netty.channel.ChannelInitializer<Channel>() {
                 override fun initChannel(ch: Channel) {
@@ -164,27 +124,16 @@ class CombinedKailleraController(
               }
             )
 
-            nettyChannel = bind(port).sync().channel()
+            val boundChannel = bind(port).sync().channel()
+            nettyChannel = boundChannel
             boundPort = port
             // Run server maintenance on the thread that handles packets.
-            server.stateExecutor = nettyChannel.eventLoop()
-            val grantedReceiveBuffer = nettyChannel.config().getOption(ChannelOption.SO_RCVBUF)
-            logger.atInfo().log("UDP receive buffer: %d bytes", grantedReceiveBuffer)
-            if (grantedReceiveBuffer < REQUESTED_RECEIVE_BUFFER_BYTES) {
-              logger
-                .atWarning()
-                .log(
-                  "The OS only granted a %d byte UDP receive buffer (asked for %d). Packets can be " +
-                    "dropped when many players send at once. On Linux, raise it with e.g. " +
-                    "`sudo sysctl -w net.core.rmem_max=%d` and restart.",
-                  grantedReceiveBuffer,
-                  REQUESTED_RECEIVE_BUFFER_BYTES,
-                  REQUESTED_RECEIVE_BUFFER_BYTES,
-                )
-            }
+            server.stateExecutor = boundChannel.eventLoop()
+            configureReceiveBuffer(boundChannel)
+            registerShutdownHook(boundChannel)
 
             // Warmup the event loop.
-            nettyChannel.eventLoop().submit {
+            boundChannel.eventLoop().submit {
               try {
                 val buffer = alloc().buffer(bufferSize)
                 ConnectMessage_PING.writeTo(buffer)
@@ -196,13 +145,48 @@ class CombinedKailleraController(
               }
             }
 
-            nettyChannel.closeFuture().sync()
+            boundChannel.closeFuture().sync()
           }
         } finally {
           group.shutdownGracefully()
         }
       }
       .start(true)
+
+  private fun registerShutdownHook(channel: Channel) {
+    Runtime.getRuntime()
+      .addShutdownHook(
+        thread(start = false) {
+          logger.atInfo().log("Received SIGTERM, shutting down gracefully.")
+          try {
+            server.announce(
+              getStringOrNull("KailleraServerImpl.ServerShuttingDown")
+                ?: "The server is shutting down",
+              gamesAlso = true,
+            )
+            Thread.sleep(1_000)
+
+            for (handler in clientHandlers.values) {
+              try {
+                server.quit(
+                  handler.user,
+                  getStringOrNull("KailleraServerImpl.ServerShuttingDown")
+                    ?: "The server is shutting down",
+                )
+              } catch (e: Exception) {
+                // One user failing to quit (for example one who already left) must not stop
+                // everyone else from being notified.
+                logger.atWarning().withCause(e).log("Failed to quit %s during shutdown", handler)
+              }
+            }
+            // Give the server time to notify everyone they are being kicked.
+            Thread.sleep(1_000)
+          } finally {
+            channel.close()
+          }
+        }
+      )
+  }
 
   /** Map of protocol name (e.g. "0.86") to [KailleraServerController]. */
   // TODO(nue): Since there is only one, we could just remove this for now..
@@ -255,6 +239,18 @@ class CombinedKailleraController(
           }
         }
         // We successfully parsed a connection message and handled it so return.
+        return
+      }
+      val parseError = connectMessageResult.exceptionOrNull()
+      if (parseError is MalformedConnectMessageException) {
+        logger
+          .atWarning()
+          .atMostEvery(5, TimeUnit.SECONDS)
+          .withCause(parseError)
+          .log(
+            "Dropping malformed connect message from %s",
+            formatSocketAddress(remoteSocketAddress),
+          )
         return
       }
 
@@ -317,10 +313,75 @@ class CombinedKailleraController(
     super.channelRegistered(ctx)
   }
 
-  private companion object {
-    val logger = FluentLogger.forEnclosingClass()
+  internal companion object {
+    private val logger = FluentLogger.forEnclosingClass()
 
     const val REQUESTED_RECEIVE_BUFFER_BYTES = 4 * 1024 * 1024
+
+    /**
+     * Best-effort request for a larger OS UDP receive buffer on an already-bound [channel].
+     *
+     * All clients send at roughly the same moment every frame, and the thread that reads them can
+     * be paused (garbage collection, a busy core) for several milliseconds. Whatever does not fit
+     * in the socket buffer is dropped by the kernel and costs the client a retransmit timeout (a
+     * visible stall). The default of ~200 KB holds only a few hundred small datagrams, so ask for
+     * more.
+     *
+     * Applied after binding rather than via `Bootstrap.option`: Linux silently caps `SO_RCVBUF` at
+     * twice `net.core.rmem_max`, whereas BSD kernels (macOS, FreeBSD, OpenBSD) reject requests
+     * above `kern.ipc.maxsockbuf` with `ENOBUFS`. Under Netty 4.2 a failing `Bootstrap` option
+     * closes the channel and aborts startup instead of keeping the OS default.
+     */
+    fun configureReceiveBuffer(
+      channel: Channel,
+      requestedBytes: Int = REQUESTED_RECEIVE_BUFFER_BYTES,
+    ): Int? {
+      try {
+        if (!channel.config().setOption(ChannelOption.SO_RCVBUF, requestedBytes)) {
+          logger
+            .atWarning()
+            .log(
+              "Could not raise UDP receive buffer to %d bytes; keeping OS default.",
+              requestedBytes,
+            )
+        }
+      } catch (e: Exception) {
+        logger
+          .atWarning()
+          .withCause(e)
+          .log(
+            "Could not raise UDP receive buffer to %d bytes; keeping OS default.",
+            requestedBytes,
+          )
+      }
+
+      val grantedReceiveBuffer: Int? =
+        try {
+          channel.config().getOption(ChannelOption.SO_RCVBUF)
+        } catch (e: Exception) {
+          logger.atWarning().withCause(e).log("Could not query UDP receive buffer size.")
+          return null
+        }
+
+      if (grantedReceiveBuffer == null) {
+        return null
+      }
+
+      logger.atInfo().log("UDP receive buffer: %d bytes", grantedReceiveBuffer)
+      if (grantedReceiveBuffer < requestedBytes) {
+        logger
+          .atWarning()
+          .log(
+            "The OS only granted a %d byte UDP receive buffer (asked for %d). Packets can be " +
+              "dropped when many players send at once. On Linux, raise it with e.g. " +
+              "`sudo sysctl -w net.core.rmem_max=%d` and restart.",
+            grantedReceiveBuffer,
+            requestedBytes,
+            requestedBytes,
+          )
+      }
+      return grantedReceiveBuffer
+    }
   }
 
   private object SecurityContext {
