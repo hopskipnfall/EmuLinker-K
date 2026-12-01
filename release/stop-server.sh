@@ -15,10 +15,17 @@ fi
 
 # 2. SEND TERMINATION SIGNAL
 for PID in $PIDS; do
+    if ! ps -p "$PID" > /dev/null 2>&1; then
+        continue
+    fi
     echo "🛑 Stopping EmuLinker-K (PID: $PID)..."
     if ! kill "$PID" 2>/dev/null; then
-        echo "⚠️  Operation not permitted. Attempting to stop EmuLinker-K with sudo..."
-        sudo kill "$PID"
+        # Only escalate to sudo if the process still exists; it may have exited after an earlier
+        # PID in the list was signaled (for example, a wrapper script and its Java child).
+        if ps -p "$PID" > /dev/null 2>&1; then
+            echo "⚠️  Operation not permitted. Attempting to stop EmuLinker-K with sudo..."
+            sudo kill "$PID"
+        fi
     fi
 done
 
@@ -27,7 +34,7 @@ done
 for i in {1..10}; do
     STILL_RUNNING=""
     for PID in $PIDS; do
-        if ps -p "$PID" > /dev/null; then
+        if ps -p "$PID" > /dev/null 2>&1; then
             STILL_RUNNING="$STILL_RUNNING $PID"
         fi
     done
