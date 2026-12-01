@@ -9,7 +9,6 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import java.nio.charset.Charset
-import java.nio.charset.UnsupportedCharsetException
 import java.util.Timer
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -102,18 +101,17 @@ val koinModule = module {
           charset =
             try {
               Charset.forName(
-                run {
-                  config.getString("emulinker.charset", "").ifEmpty {
-                    org.emulinker.kaillera.pico.logger
-                      .atSevere()
-                      .log(
-                        "=== IMPORTANT === emulinker.charset is not specified! Please set a value in conf/emulinker.cfg. Using 'Windows-1252' as backup."
-                      )
-                    "Windows-1252"
-                  }
+                config.getString("emulinker.charset", "").substringBefore(',').trim().ifEmpty {
+                  org.emulinker.kaillera.pico.logger
+                    .atSevere()
+                    .log(
+                      "=== IMPORTANT === emulinker.charset is not specified! Please set a value in conf/emulinker.cfg. Using 'Windows-1252' as backup."
+                    )
+                  "Windows-1252"
                 }
               )
-            } catch (e: UnsupportedCharsetException) {
+            } catch (e: IllegalArgumentException) {
+              // Covers both IllegalCharsetNameException and UnsupportedCharsetException.
               org.emulinker.kaillera.pico.logger
                 .atSevere()
                 .log(
@@ -163,11 +161,17 @@ val koinModule = module {
           switchStatusBytesForBuggyClient =
             config.getBoolean("server.switchStatusBytesForBuggyClient", false),
           touchEmulinker =
-            config.getString("masterList.touchEmulinker", "").trim().toBooleanStrictOrNull()
-              ?: false,
+            config
+              .getString("masterList.touchEmulinker", "")
+              .substringBefore(',')
+              .trim()
+              .toBooleanStrictOrNull() ?: false,
           touchKaillera =
-            config.getString("masterList.touchKaillera", "").trim().toBooleanStrictOrNull()
-              ?: false,
+            config
+              .getString("masterList.touchKaillera", "")
+              .substringBefore(',')
+              .trim()
+              .toBooleanStrictOrNull() ?: false,
           twitterBroadcastDelay = config.getInt("twitter.broadcastDelaySeconds", 15).seconds,
           twitterDeletePostOnClose = config.getBoolean("twitter.deletePostOnClose", false),
           twitterEnabled = config.getBoolean("twitter.enabled", false),
