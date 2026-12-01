@@ -4,6 +4,7 @@ services:
     ports:
       - "27888:27888/udp"
     restart: unless-stopped
-    # Uncomment to use your own configuration (copy release/*.cfg and friends into ./conf first):
+    # Uncomment to customize configuration: copy all config files from release/ (including
+    # access.cfg) into ./conf first, and make it writable by UID 10001 for /permaban and /permamute.
     # volumes:
     #   - ./conf:/home/emulinker/conf
