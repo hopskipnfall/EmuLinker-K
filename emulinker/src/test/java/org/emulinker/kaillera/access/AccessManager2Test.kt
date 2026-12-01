@@ -360,6 +360,116 @@ class AccessManager2Test :
         accessManager.getAccess(localIp) shouldBe AccessManager.ACCESS_SUPERADMIN
       }
 
+      test("repeated addPermaBan keeps each ban's comments above its DENY rule in order") {
+        accessFile.writeText("user,SUPERADMIN,${localIp.hostAddress}\n\nipaddress,ALLOW,*\n")
+        accessManager.forceReload()
+
+        accessManager.addPermaBan("10.0.0.1", issuer = "Admin1", reason = "Cheating")
+        accessManager.addPermaBan("10.0.0.2", issuer = "Admin2", reason = "Spam")
+        accessManager.addPermaBan("10.0.0.3", issuer = "Admin3", reason = null)
+
+        accessFile.readText() shouldBe
+          """
+          user,SUPERADMIN,${localIp.hostAddress}
+
+          # Permanent ban issued by Admin1
+          # Reason: Cheating
+          ipaddress,DENY,10.0.0.1
+
+          # Permanent ban issued by Admin2
+          # Reason: Spam
+          ipaddress,DENY,10.0.0.2
+
+          # Permanent ban issued by Admin3
+          ipaddress,DENY,10.0.0.3
+
+          ipaddress,ALLOW,*
+          """
+            .trimIndent() + "\n"
+
+        assertSoftly {
+          accessManager.isAddressAllowed(InetAddress.getByName("10.0.0.1")).shouldBeFalse()
+          accessManager.isAddressAllowed(InetAddress.getByName("10.0.0.2")).shouldBeFalse()
+          accessManager.isAddressAllowed(InetAddress.getByName("10.0.0.3")).shouldBeFalse()
+          accessManager.isAddressAllowed(otherIp).shouldBeTrue()
+          accessManager.getAccess(localIp) shouldBe AccessManager.ACCESS_SUPERADMIN
+        }
+      }
+
+      test("addPermaBan overrides an explicit ALLOW rule ahead of DENY *") {
+        accessFile.writeText("ipaddress,ALLOW,${remoteIp.hostAddress}\nipaddress,DENY,*\n")
+        accessManager.forceReload()
+
+        accessManager.addPermaBan(remoteIp.hostAddress, issuer = "Admin1", reason = "Override")
+        accessManager.addPermaBan("10.0.0.43", issuer = "Admin2", reason = null)
+
+        accessFile.readText() shouldBe
+          """
+          # Permanent ban issued by Admin1
+          # Reason: Override
+          ipaddress,DENY,${remoteIp.hostAddress}
+
+          # Permanent ban issued by Admin2
+          ipaddress,DENY,10.0.0.43
+
+          ipaddress,ALLOW,${remoteIp.hostAddress}
+          ipaddress,DENY,*
+          """
+            .trimIndent() + "\n"
+
+        accessManager.isAddressAllowed(remoteIp).shouldBeFalse()
+      }
+
+      test("repeated addPermaBan appends in order when no ALLOW rule exists") {
+        accessFile.writeText("# Existing ban\nipaddress,DENY,10.0.0.1\n")
+        accessManager.forceReload()
+
+        accessManager.addPermaBan("10.0.0.2", issuer = "Admin1", reason = "First")
+        accessManager.addPermaBan("10.0.0.3", issuer = "Admin2", reason = "Second")
+
+        accessFile.readText() shouldBe
+          """
+          # Existing ban
+          ipaddress,DENY,10.0.0.1
+
+          # Permanent ban issued by Admin1
+          # Reason: First
+          ipaddress,DENY,10.0.0.2
+
+          # Permanent ban issued by Admin2
+          # Reason: Second
+          ipaddress,DENY,10.0.0.3
+          """
+            .trimIndent() + "\n"
+
+        assertSoftly {
+          accessManager.isAddressAllowed(InetAddress.getByName("10.0.0.1")).shouldBeFalse()
+          accessManager.isAddressAllowed(InetAddress.getByName("10.0.0.2")).shouldBeFalse()
+          accessManager.isAddressAllowed(InetAddress.getByName("10.0.0.3")).shouldBeFalse()
+          accessManager.isAddressAllowed(otherIp).shouldBeTrue()
+        }
+      }
+
+      test("addPermaBan matches case-insensitive ALLOW rule and ignores malformed ALLOW lines") {
+        accessFile.writeText("ipaddress,ALLOW,\nIPADDRESS,allow,*\n")
+        accessManager.forceReload()
+
+        accessManager.addPermaBan(remoteIp.hostAddress, issuer = "Admin", reason = null)
+
+        accessFile.readText() shouldBe
+          """
+          ipaddress,ALLOW,
+
+          # Permanent ban issued by Admin
+          ipaddress,DENY,${remoteIp.hostAddress}
+
+          IPADDRESS,allow,*
+          """
+            .trimIndent() + "\n"
+
+        accessManager.isAddressAllowed(remoteIp).shouldBeFalse()
+      }
+
       test("temp grant does not lower configured access") {
         accessFile.writeText("user,SUPERADMIN,${localIp.hostAddress}\nipaddress,ALLOW,*\n")
         accessManager.forceReload()
