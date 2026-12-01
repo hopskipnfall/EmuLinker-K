@@ -23,7 +23,8 @@ class ConnectMessageTest :
     context("malformed messages with known prefixes fail instead of throwing") {
       // Datagrams from unknown senders are parsed here first, so these must never throw.
       withTests(
-        listOf("HELLO", "HELLO\u0000", "HELLOD00D", "PING", "PONG", "TOO", "HELLOD00D\u0000")
+        nameFn = { it.replace("\u0000", "\\0") },
+        listOf("HELLO", "HELLO\u0000", "HELLOD00D", "PING", "PONG", "TOO", "HELLOD00D\u0000"),
       ) { text ->
         val byteBuf = Unpooled.buffer(64)
         byteBuf.writeBytes(text.toByteArray(Charsets.ISO_8859_1))
