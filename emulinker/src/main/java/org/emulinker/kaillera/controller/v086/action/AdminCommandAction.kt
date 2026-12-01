@@ -1,6 +1,7 @@
 package org.emulinker.kaillera.controller.v086.action
 
 import com.google.common.flogger.FluentLogger
+import io.netty.util.NetUtil
 import java.net.InetAddress
 import java.util.Locale
 import java.util.Scanner
@@ -625,33 +626,43 @@ class AdminCommandAction : V086Action<Chat> {
     clientHandler: V086ClientHandler?,
   ) {
     if (message == "/triviareset") {
-      if (server.switchTrivia) {
-        server.trivia!!.saveScores(true)
-        server.trivia!!.stop()
+      val wasRunning = server.switchTrivia
+      val oldTrivia = server.trivia
+      if (oldTrivia != null) {
+        oldTrivia.stop()
+        joinTriviaThread(server.triviaThread)
+        if (wasRunning) {
+          oldTrivia.saveScores(true)
+        }
       }
+      server.switchTrivia = false
+      server.trivia = null
+      server.triviaThread = null
       server.announce("<Trivia> SupraTrivia has been reset!", false, null)
       val trivia = Trivia(server)
       val triviaThread = Thread(trivia)
-      triviaThread.start()
       server.triviaThread = triviaThread
       server.trivia = trivia
       trivia.setTriviaPaused(false)
+      triviaThread.start()
     } else if (message == "/triviaon") {
       if (server.switchTrivia) throw ActionException("Trivia already started!")
       server.announce("SupraTrivia has been started!", false, null)
       val trivia = Trivia(server)
       val triviaThread = Thread(trivia)
-      triviaThread.start()
       server.triviaThread = triviaThread
       server.trivia = trivia
       trivia.setTriviaPaused(false)
+      triviaThread.start()
     } else if (message == "/triviaoff") {
-      if (server.trivia == null) throw ActionException("Trivia needs to be started first!")
-      server.announce("SupraTrivia has been stopped!", false, null)
-      server.trivia!!.saveScores(false)
-      server.trivia!!.stop()
+      val oldTrivia = server.trivia ?: throw ActionException("Trivia needs to be started first!")
+      oldTrivia.stop()
+      joinTriviaThread(server.triviaThread)
+      oldTrivia.saveScores(false)
       server.switchTrivia = false
       server.trivia = null
+      server.triviaThread = null
+      server.announce("SupraTrivia has been stopped!", false, null)
     } else if (message == "/triviapause") {
       if (server.trivia == null) {
         throw ActionException("Trivia needs to be started first!")
@@ -1015,38 +1026,56 @@ class AdminCommandAction : V086Action<Chat> {
     }
   }
 
+  private fun joinTriviaThread(thread: Thread?) {
+    if (thread != null && thread !== Thread.currentThread()) {
+      try {
+        thread.join(TRIVIA_STOP_TIMEOUT_MS)
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+      }
+    }
+  }
+
   companion object {
     /**
      * Resolves the argument of `/clear` and `/info` to an address (and the matching user's name, if
      * it identified a user).
      *
-     * A number is a user ID. It must not be handed to [InetAddress.getByName] first, which accepts
-     * "5" as the IPv4 address 0.0.0.5 and would hide the user with that ID.
+     * Resolution order is user ID, IP literal, user name, then host name. A purely numeric target
+     * checks user ID first and then user name, and is never handed to [InetAddress.getByName]
+     * (which accepts `"5"` as `0.0.0.5`). IP literals are parsed purely in memory via [NetUtil] so
+     * nicknames containing `:` cannot trigger a blocking DNS lookup on the network thread.
      */
-    internal fun resolveTarget(target: String, server: KailleraServer): Pair<InetAddress, String?> {
+    internal fun resolveTarget(
+      target: String,
+      server: KailleraServer,
+      hostResolver: (String) -> InetAddress = InetAddress::getByName,
+    ): Pair<InetAddress, String?> {
       val targetId = target.toIntOrNull()
       if (targetId != null) {
         val user = server.getUser(targetId)
         if (user != null) return user.connectSocketAddress.address to user.name
-        throw ActionException("Could not find user with ID, IP or Name: $target")
       }
 
-      if (IP_LITERAL.matches(target) || target.contains(':')) {
-        try {
-          // A literal address, so this cannot trigger a DNS lookup.
-          return InetAddress.getByName(target) to null
-        } catch (e: Exception) {
-          // Fall through to the user name lookup.
-        }
+      NetUtil.createInetAddressFromIpAddressString(target)?.let {
+        return it to null
       }
 
       val user = server.usersMap.values.firstOrNull { it.name.equals(target, ignoreCase = true) }
       if (user != null) return user.connectSocketAddress.address to user.name
 
-      // Last resort, kept for admins who pass a host name.
-      if (target.isNotBlank()) {
+      // Last resort, kept for admins who pass a host name. Skip purely numeric targets (which
+      // InetAddress.getByName parses as 32-bit IPv4 integers) and strings that cannot be valid
+      // host names (e.g. containing ':' or whitespace) to avoid blocking DNS lookups on nicknames.
+      if (
+        target.isNotBlank() &&
+          targetId == null &&
+          !target.all { it.isDigit() } &&
+          !target.contains(':') &&
+          !target.any { it.isWhitespace() }
+      ) {
         try {
-          return InetAddress.getByName(target) to null
+          return hostResolver(target) to null
         } catch (e: Exception) {
           // Fall through.
         }
@@ -1056,7 +1085,7 @@ class AdminCommandAction : V086Action<Chat> {
 
     private val logger = FluentLogger.forEnclosingClass()
 
-    private val IP_LITERAL = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+    private const val TRIVIA_STOP_TIMEOUT_MS = 1_000L
 
     private const val COMMAND_ANNOUNCE = "/announce"
 

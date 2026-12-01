@@ -80,6 +80,7 @@ class Trivia(private val server: KailleraServer) : Runnable {
             server.announce("<Trivia> " + "35 seconds left...", false, null)
           }
         }
+        if (exitThread) break
         if (hint1 && !isAnswered) {
           newQuestion = false
           hint1 = false
@@ -100,6 +101,7 @@ class Trivia(private val server: KailleraServer) : Runnable {
             server.announce("<Trivia> " + "20 seconds left...", false, null)
           }
         }
+        if (exitThread) break
         if (hint2 && !isAnswered) {
           newQuestion = false
           hint1 = false
@@ -120,6 +122,7 @@ class Trivia(private val server: KailleraServer) : Runnable {
             server.announce("<Trivia> " + "5 seconds left...", false, null)
           }
         }
+        if (exitThread) break
         if (!isAnswered) {
           server.announce(
             "<Trivia> " + "Time's up! The answer is: " + questions[questionsCount].answer,
@@ -148,6 +151,7 @@ class Trivia(private val server: KailleraServer) : Runnable {
           questionsCount = questionsNum[temp]
           questionsNum.removeAt(temp)
         }
+        if (exitThread) break
         server.announce(
           "<Trivia> " +
             questionTime / 1000 +
