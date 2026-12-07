@@ -58,9 +58,15 @@ while [[ $# -gt 0 ]]; do
 done
 
 # The tag is interpolated into download URLs, so only allow characters that can appear in a git
-# tag or branch name (and reject leading '-' or '..' traversal).
-if [ -n "$TAG_ARG" ] && { [[ ! "$TAG_ARG" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TAG_ARG" == *..* ]] || [[ "$TAG_ARG" == -* ]]; }; then
+# tag or branch name (and reject leading '-', leading/trailing/double '/', '.', or '..' traversal).
+if [ -n "$TAG_ARG" ] && {
+    [[ ! "$TAG_ARG" =~ ^[A-Za-z0-9._/-]+$ ]] ||
+    [[ "$TAG_ARG" == *..* ]] ||
+    [[ "$TAG_ARG" == -* ]] ||
+    [[ "$TAG_ARG" == /* || "$TAG_ARG" == */ || "$TAG_ARG" == *//* || "$TAG_ARG" == "." ]]
+}; then
     echo "❌ Error: Invalid --tag value." >&2
+    usage >&2
     exit 1
 fi
 
@@ -174,6 +180,7 @@ cleanup_download() {
     fi
 }
 trap cleanup_download EXIT
+trap 'cleanup_download; exit 129' HUP
 trap 'cleanup_download; exit 130' INT
 trap 'cleanup_download; exit 143' TERM
 
@@ -292,7 +299,7 @@ if [ -f "$QUESTIONS_FILE" ]; then
         IS_EMPTY=false
 
         # Escape regex metacharacters (the dots in keys, for example).
-        KEY_RE=$(printf '%s' "$KEY" | sed -e 's/[][\\.*^$/]/\\&/g')
+        KEY_RE=$(printf '%s\n' "$KEY" | sed -e 's/[][\\.*^$/]/\\&/g')
 
         if ! grep -q "^$KEY_RE=" "$CFG_FILE"; then
             IS_MISSING=true
