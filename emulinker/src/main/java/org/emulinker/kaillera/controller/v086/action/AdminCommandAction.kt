@@ -619,19 +619,21 @@ class AdminCommandAction : V086Action<Chat> {
   }
 
   @Throws(ActionException::class, MessageFormatException::class)
-  private fun processTrivia(
+  internal fun processTrivia(
     message: String,
     server: KailleraServer,
     admin: KailleraUser,
     clientHandler: V086ClientHandler?,
+    triviaFactory: (KailleraServer) -> Trivia = ::Trivia,
+    stopTimeoutMs: Long = TRIVIA_STOP_TIMEOUT_MS,
   ) {
     if (message == "/triviareset") {
       val wasRunning = server.switchTrivia
       val oldTrivia = server.trivia
       if (oldTrivia != null) {
         oldTrivia.stop()
-        joinTriviaThread(server.triviaThread)
-        if (wasRunning) {
+        val stopped = joinTriviaThread(server.triviaThread, stopTimeoutMs)
+        if (wasRunning && stopped) {
           oldTrivia.saveScores(true)
         }
       }
@@ -639,7 +641,7 @@ class AdminCommandAction : V086Action<Chat> {
       server.trivia = null
       server.triviaThread = null
       server.announce("<Trivia> SupraTrivia has been reset!", false, null)
-      val trivia = Trivia(server)
+      val trivia = triviaFactory(server)
       val triviaThread = Thread(trivia)
       server.triviaThread = triviaThread
       server.trivia = trivia
@@ -648,7 +650,7 @@ class AdminCommandAction : V086Action<Chat> {
     } else if (message == "/triviaon") {
       if (server.switchTrivia) throw ActionException("Trivia already started!")
       server.announce("SupraTrivia has been started!", false, null)
-      val trivia = Trivia(server)
+      val trivia = triviaFactory(server)
       val triviaThread = Thread(trivia)
       server.triviaThread = triviaThread
       server.trivia = trivia
@@ -656,9 +658,12 @@ class AdminCommandAction : V086Action<Chat> {
       triviaThread.start()
     } else if (message == "/triviaoff") {
       val oldTrivia = server.trivia ?: throw ActionException("Trivia needs to be started first!")
+      val wasRunning = server.switchTrivia
       oldTrivia.stop()
-      joinTriviaThread(server.triviaThread)
-      oldTrivia.saveScores(false)
+      val stopped = joinTriviaThread(server.triviaThread, stopTimeoutMs)
+      if (wasRunning && stopped) {
+        oldTrivia.saveScores(false)
+      }
       server.switchTrivia = false
       server.trivia = null
       server.triviaThread = null
@@ -1026,14 +1031,23 @@ class AdminCommandAction : V086Action<Chat> {
     }
   }
 
-  private fun joinTriviaThread(thread: Thread?) {
-    if (thread != null && thread !== Thread.currentThread()) {
+  private fun joinTriviaThread(
+    thread: Thread?,
+    timeoutMs: Long = TRIVIA_STOP_TIMEOUT_MS,
+  ): Boolean {
+    if (thread == null) return true
+    if (thread !== Thread.currentThread()) {
       try {
-        thread.join(TRIVIA_STOP_TIMEOUT_MS)
+        thread.join(timeoutMs)
       } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
       }
     }
+    if (thread.isAlive) {
+      logger.atWarning().log("Previous trivia thread did not exit within %d ms", timeoutMs)
+      return false
+    }
+    return true
   }
 
   companion object {
@@ -1044,7 +1058,8 @@ class AdminCommandAction : V086Action<Chat> {
      * Resolution order is user ID, IP literal, user name, then host name. A purely numeric target
      * checks user ID first and then user name, and is never handed to [InetAddress.getByName]
      * (which accepts `"5"` as `0.0.0.5`). IP literals are parsed purely in memory via [NetUtil] so
-     * nicknames containing `:` cannot trigger a blocking DNS lookup on the network thread.
+     * nicknames containing `:` cannot trigger a blocking DNS lookup on the network thread, and the
+     * DNS fallback only runs for plausible RFC 1123 host names.
      */
     internal fun resolveTarget(
       target: String,
@@ -1064,16 +1079,10 @@ class AdminCommandAction : V086Action<Chat> {
       val user = server.usersMap.values.firstOrNull { it.name.equals(target, ignoreCase = true) }
       if (user != null) return user.connectSocketAddress.address to user.name
 
-      // Last resort, kept for admins who pass a host name. Skip purely numeric targets (which
-      // InetAddress.getByName parses as 32-bit IPv4 integers) and strings that cannot be valid
-      // host names (e.g. containing ':' or whitespace) to avoid blocking DNS lookups on nicknames.
-      if (
-        target.isNotBlank() &&
-          targetId == null &&
-          !target.all { it.isDigit() } &&
-          !target.contains(':') &&
-          !target.any { it.isWhitespace() }
-      ) {
+      // Last resort, kept for admins who pass a host name. Only attempt DNS for plausible RFC 1123
+      // host names so numeric/dotted-numeric inputs (which InetAddress.getByName parses as IPv4
+      // shorthand) and nicknames with non-hostname characters never trigger blocking DNS lookups.
+      if (targetId == null && isPlausibleHostname(target)) {
         try {
           return hostResolver(target) to null
         } catch (e: Exception) {
@@ -1082,6 +1091,21 @@ class AdminCommandAction : V086Action<Chat> {
       }
       throw ActionException("Could not find user with ID, IP or Name: $target")
     }
+
+    private fun isPlausibleHostname(target: String): Boolean {
+      val normalized = if (target.endsWith('.')) target.dropLast(1) else target
+      if (normalized.isEmpty() || normalized.length > 253) return false
+      if (normalized.all { it in '0'..'9' || it == '.' }) return false
+      return normalized.split('.').all { label ->
+        label.length in 1..63 &&
+          label.first().isAsciiAlphanumeric() &&
+          label.last().isAsciiAlphanumeric() &&
+          label.all { it.isAsciiAlphanumeric() || it == '-' }
+      }
+    }
+
+    private fun Char.isAsciiAlphanumeric(): Boolean =
+      this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
 
     private val logger = FluentLogger.forEnclosingClass()
 

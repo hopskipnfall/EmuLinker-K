@@ -6,6 +6,7 @@ import io.kotest.datatest.withTests
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainInOrder
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldNotBeSameInstanceAs
@@ -149,16 +150,59 @@ class AdminCommandActionTest :
         name.shouldBeNull()
       }
 
-      test("hostname fallback is still used for valid hostnames") {
-        val expected = InetAddress.getByName("203.0.113.5")
-        val (address, name) =
-          AdminCommandAction.resolveTarget("example.com", server) { host ->
-            host shouldBe "example.com"
-            expected
+      context("dotted-numeric targets fail without triggering DNS") {
+        withTests("127.1", "1.2.3", "999.999.999.999", "127.1.") { dottedNumeric ->
+          shouldThrow<ActionException> {
+            AdminCommandAction.resolveTarget(dottedNumeric, server, noDns)
           }
+        }
+      }
 
-        address shouldBe expected
-        name.shouldBeNull()
+      context("offline nicknames with non-hostname characters fail without triggering DNS") {
+        withTests(
+          "[CLAN]Bob",
+          "Bob_1",
+          "Player#1",
+          "-3000000000",
+          "foo bar",
+          ".",
+          "..",
+          ".example.com",
+          "example..com",
+          "host..",
+          "-host.com",
+          "host-.com",
+        ) { invalidHostname ->
+          shouldThrow<ActionException> {
+            AdminCommandAction.resolveTarget(invalidHostname, server, noDns)
+          }
+        }
+
+        withTests(
+          mapOf(
+            "label over 63 chars" to "${"a".repeat(64)}.com",
+            "hostname over 253 chars" to "${"${"a".repeat(63)}.".repeat(4)}com",
+          )
+        ) { overlongHostname ->
+          shouldThrow<ActionException> {
+            AdminCommandAction.resolveTarget(overlongHostname, server, noDns)
+          }
+        }
+      }
+
+      context("hostname fallback is still used for valid hostnames") {
+        val expected = InetAddress.getByName("203.0.113.5")
+        withTests("example.com", "localhost", "my-host.example.com", "sub1.foo.org", "host.") {
+          hostname ->
+          val (address, name) =
+            AdminCommandAction.resolveTarget(hostname, server) { host ->
+              host shouldBe hostname
+              expected
+            }
+
+          address shouldBe expected
+          name.shouldBeNull()
+        }
       }
     }
 
@@ -212,29 +256,39 @@ class AdminCommandActionTest :
           events += "oldThreadExited"
         }
           .apply { start() }
-        started.await(1, TimeUnit.SECONDS).shouldBeTrue()
-
-        val oldTrivia: Trivia = mock {
-          on { stop() } doAnswer
-            {
-              events += "stop"
-              stopRequested.set(true)
-            }
-          on { saveScores(true) } doAnswer
-            {
-              exited.get().shouldBeTrue()
-              events += "saveScores"
-            }
-        }
-        server.trivia = oldTrivia
-        server.triviaThread = oldThread
-        server.switchTrivia = true
 
         try {
-          AdminCommandAction().performAction(ChatRequest(0, "/triviareset"), clientHandler)
+          started.await(1, TimeUnit.SECONDS).shouldBeTrue()
+
+          val oldTrivia: Trivia = mock {
+            on { stop() } doAnswer
+              {
+                events += "stop"
+                stopRequested.set(true)
+              }
+            on { saveScores(true) } doAnswer
+              {
+                exited.get().shouldBeTrue()
+                events += "saveScores"
+              }
+          }
+          val replacementTrivia: Trivia = mock()
+          server.trivia = oldTrivia
+          server.triviaThread = oldThread
+          server.switchTrivia = true
+
+          AdminCommandAction()
+            .processTrivia(
+              "/triviareset",
+              server,
+              clientHandler.user,
+              clientHandler,
+              triviaFactory = { replacementTrivia },
+            )
 
           oldThread.isAlive.shouldBeFalse()
           exited.get().shouldBeTrue()
+          server.trivia shouldBe replacementTrivia
           server.triviaThread shouldNotBeSameInstanceAs oldThread
           events shouldContainInOrder
             listOf(
@@ -244,6 +298,53 @@ class AdminCommandActionTest :
               "announce:<Trivia> SupraTrivia has been reset!",
             )
         } finally {
+          stopRequested.set(true)
+          server.trivia?.stop()
+          server.triviaThread?.join(1_000)
+          oldThread.join(1_000)
+        }
+      }
+
+      test("/triviareset skips saveScores when the previous trivia thread times out") {
+        val (server, clientHandler, events) = buildTriviaFixture()
+        val started = CountDownLatch(1)
+        val allowExit = CountDownLatch(1)
+        val oldThread = Thread {
+          started.countDown()
+          allowExit.await(5, TimeUnit.SECONDS)
+        }
+          .apply { start() }
+
+        try {
+          started.await(1, TimeUnit.SECONDS).shouldBeTrue()
+
+          val oldTrivia: Trivia = mock {
+            on { stop() } doAnswer { events += "stop" }
+            on { saveScores(any()) } doAnswer { events += "saveScores" }
+          }
+          val replacementTrivia: Trivia = mock()
+          server.trivia = oldTrivia
+          server.triviaThread = oldThread
+          server.switchTrivia = true
+
+          AdminCommandAction()
+            .processTrivia(
+              "/triviareset",
+              server,
+              clientHandler.user,
+              clientHandler,
+              triviaFactory = { replacementTrivia },
+              stopTimeoutMs = 50L,
+            )
+
+          oldThread.isAlive.shouldBeTrue()
+          server.trivia shouldBe replacementTrivia
+          server.triviaThread shouldNotBeSameInstanceAs oldThread
+          events shouldContainInOrder
+            listOf("stop", "announce:<Trivia> SupraTrivia has been reset!")
+          events.shouldNotContain("saveScores")
+        } finally {
+          allowExit.countDown()
           server.trivia?.stop()
           server.triviaThread?.join(1_000)
           oldThread.join(1_000)
@@ -265,25 +366,26 @@ class AdminCommandActionTest :
           events += "oldThreadExited"
         }
           .apply { start() }
-        started.await(1, TimeUnit.SECONDS).shouldBeTrue()
-
-        val oldTrivia: Trivia = mock {
-          on { stop() } doAnswer
-            {
-              events += "stop"
-              stopRequested.set(true)
-            }
-          on { saveScores(false) } doAnswer
-            {
-              exited.get().shouldBeTrue()
-              events += "saveScores"
-            }
-        }
-        server.trivia = oldTrivia
-        server.triviaThread = oldThread
-        server.switchTrivia = true
 
         try {
+          started.await(1, TimeUnit.SECONDS).shouldBeTrue()
+
+          val oldTrivia: Trivia = mock {
+            on { stop() } doAnswer
+              {
+                events += "stop"
+                stopRequested.set(true)
+              }
+            on { saveScores(false) } doAnswer
+              {
+                exited.get().shouldBeTrue()
+                events += "saveScores"
+              }
+          }
+          server.trivia = oldTrivia
+          server.triviaThread = oldThread
+          server.switchTrivia = true
+
           AdminCommandAction().performAction(ChatRequest(0, "/triviaoff"), clientHandler)
 
           oldThread.isAlive.shouldBeFalse()
@@ -299,6 +401,68 @@ class AdminCommandActionTest :
               "announce:SupraTrivia has been stopped!",
             )
         } finally {
+          stopRequested.set(true)
+          oldThread.join(1_000)
+        }
+      }
+
+      test("/triviaoff skips saveScores when trivia was not running") {
+        val (server, clientHandler, events) = buildTriviaFixture()
+        val oldTrivia: Trivia = mock {
+          on { stop() } doAnswer { events += "stop" }
+          on { saveScores(any()) } doAnswer { events += "saveScores" }
+        }
+        server.trivia = oldTrivia
+        server.triviaThread = null
+        server.switchTrivia = false
+
+        AdminCommandAction().performAction(ChatRequest(0, "/triviaoff"), clientHandler)
+
+        server.trivia.shouldBeNull()
+        server.triviaThread.shouldBeNull()
+        server.switchTrivia.shouldBeFalse()
+        events shouldContainInOrder listOf("stop", "announce:SupraTrivia has been stopped!")
+        events.shouldNotContain("saveScores")
+      }
+
+      test("/triviaoff skips saveScores when the trivia thread times out") {
+        val (server, clientHandler, events) = buildTriviaFixture()
+        val started = CountDownLatch(1)
+        val allowExit = CountDownLatch(1)
+        val oldThread = Thread {
+          started.countDown()
+          allowExit.await(5, TimeUnit.SECONDS)
+        }
+          .apply { start() }
+
+        try {
+          started.await(1, TimeUnit.SECONDS).shouldBeTrue()
+
+          val oldTrivia: Trivia = mock {
+            on { stop() } doAnswer { events += "stop" }
+            on { saveScores(any()) } doAnswer { events += "saveScores" }
+          }
+          server.trivia = oldTrivia
+          server.triviaThread = oldThread
+          server.switchTrivia = true
+
+          AdminCommandAction()
+            .processTrivia(
+              "/triviaoff",
+              server,
+              clientHandler.user,
+              clientHandler,
+              stopTimeoutMs = 50L,
+            )
+
+          oldThread.isAlive.shouldBeTrue()
+          server.trivia.shouldBeNull()
+          server.triviaThread.shouldBeNull()
+          server.switchTrivia.shouldBeFalse()
+          events shouldContainInOrder listOf("stop", "announce:SupraTrivia has been stopped!")
+          events.shouldNotContain("saveScores")
+        } finally {
+          allowExit.countDown()
           oldThread.join(1_000)
         }
       }
