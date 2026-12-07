@@ -7,20 +7,44 @@ description: >-
 # EmuLinker-K Release Management
 
 ## Overview
-This skill provides a set of strict, manual checklists for building, publishing, and promoting releases of EmuLinker-K across three channels:
+This skill provides strict, manual checklists for building, publishing, and promoting releases of EmuLinker-K across three channels:
 - **Dev**: Unversioned development builds attached as assets on the `0.1.2` release and promoted via the `dev` tag.
-- **Beta**: Prerelease versions compiled in prod-mode with prerelease flags, published as GitHub Releases (pre-release), and promoted via the `beta` tag.
-- **Prod**: Production versions compiled in prod-mode, published as draft GitHub Releases first, and promoted via the `prod` tag only after explicit confirmation.
+- **Beta**: A release candidate that testers install with `setup.sh --beta`, promoted via the `beta` tag.
+- **Prod**: Production versions, published as a GitHub Release and promoted via the `prod` tag only after explicit confirmation.
+
+### Naming convention
+Prod releases are tagged with the **minor** version and titled with the **full** version:
+- Version `1.1.0` → git tag `1.1`, GitHub Release on tag `1.1` titled `1.1.0` (a subtitle is optional, e.g. `1.0.2 Crowd-sourced translations`).
+- A patch release `1.1.1` does **not** get a new tag or release. The `1.1` tag is moved forward to the new commit, and the existing `1.1` release is retitled `1.1.1` with its assets replaced.
+
+### Release assets
+Every prod release has two assets, built together:
+- `emulinker-k-<version>.jar`: the server.
+- `emulinker-k-<version>.zip`: built by the `buildRelease` Gradle task. It contains `EmuLinker-K/` with the start/stop scripts, `quickstart.txt`, `LICENSE.txt`, `NOTICE.txt`, `conf/` (`emulinker.cfg`, `log4j2.properties`, `language.properties`, `access.cfg`) and `lib/` with the jar. Windows users install from this zip.
 
 ---
 
-## Dependencies
-None.
+## How `setup.sh` and `start-server.sh` find releases
+
+Users always run `setup.sh` from `master`, but it reads everything else from other refs. Get this chain right before moving any tag:
+
+| Command | Manifest read | Jar from | Scripts and `questions.txt` from |
+|---|---|---|---|
+| `setup.sh` | `release/prod.txt` at the `prod` tag | `downloadUrl` in that manifest | the ref named by its `tag=` |
+| `setup.sh --beta` | `release/beta.txt` at the `beta` tag | `downloadUrl` in that manifest | the ref named by its `tag=` |
+| `setup.sh --tag <ref>` | `release/prod.txt` at `<ref>` | `downloadUrl` in that manifest | the ref named by its `tag=` |
+
+- The `conf/` files are only downloaded on a fresh install. Upgrades keep the user's config.
+- The jar is saved as `lib/emulinker-k-<version>.jar`, using `version=` from the manifest. The `start-server.sh` fetched from `tag=` must launch that exact file name, so `tag=` must point at a commit whose start scripts carry the same version.
+- On every start, `start-server.sh` compares its jar version with `version=` in `prod.txt` at the `prod` tag and prints "Update Available" if they differ. This is expected on beta installs until prod is promoted.
+- Changing a manifest on `master` has **no effect** until the corresponding tag (`prod` or `beta`) is moved to a commit that contains the change.
 
 ---
 
-## Quick Start
-To manage a release, locate the corresponding workflow checklist below (Dev, Beta, or Prod) and run each command sequentially. Ensure that all local tests pass and formatting is applied before making any tag changes.
+## Branch rules
+- The **version bump commit** (step P3 below) may be pushed directly to `master`. This is the only exception.
+- Every other change, including the `prod.txt`, `beta.txt` and `dev.txt` manifests, goes through a pull request.
+- Moving the `prod`, `beta` or `dev` tags changes what users install. Always get explicit confirmation first.
 
 ---
 
@@ -36,175 +60,124 @@ Use this workflow to build and distribute an unversioned development build for i
    ```bash
    ./gradlew spotlessCheck
    ```
-2. **Compile the JAR**:
-   Compile the jar in production mode but with the `prerelease` flag set to `true`:
+2. **Compile the JAR** in production mode with the `prerelease` flag:
    ```bash
    ./gradlew jar -PprodBuild=true -Pprerelease=true
    ```
-3. **Rename Target JAR**:
-   Rename the output JAR in `emulinker/build/libs/` to `emulinker-k-DEV.jar`.
-4. **Upload to First Release Asset**:
-   Upload the JAR to the very first release (`0.1.2`) on GitHub, overwriting the existing asset if present:
+3. **Rename** the output JAR in `emulinker/build/libs/` to `emulinker-k-DEV.jar`.
+4. **Upload** it to the very first release (`0.1.2`), overwriting the existing asset:
    ```bash
    gh release upload 0.1.2 emulinker/build/libs/emulinker-k-DEV.jar --clobber
    ```
-5. **Update Dev Manifest**:
-   Update `release/dev.txt` in the `master` branch:
+5. **Update the dev manifest** `release/dev.txt` through a pull request if it changed:
    ```properties
    tag=dev
    version=DEV
    downloadUrl=https://github.com/hopskipnfall/EmuLinker-K/releases/download/0.1.2/emulinker-k-DEV.jar
    ```
-6. **Commit & Push Manifest**:
+6. **Move the `dev` tag** to the commit to test (after confirmation):
    ```bash
-   git add release/dev.txt
-   git commit -m "Update dev release manifest to latest DEV jar"
-   git push origin master
-   ```
-7. **Update the `dev` Tag**:
-   Delete and recreate the `dev` tag locally, then force-push it to GitHub:
-   ```bash
-   git tag -d dev
-   git tag dev
-   git push origin dev --force
+   git fetch origin --tags
+   git tag -f dev <commit>
+   git push origin refs/tags/dev --force
    ```
 
 ---
 
-### B. Beta Release Workflow (`beta`)
-Use this workflow to release a new public beta test version.
+### P. Production Release Workflow (`prod`)
+Use this workflow to prepare a stable production version. Steps P1 to P7 have no effect on users; the release stays a draft. The beta workflow (B) can then be used to test the build before publishing (P8 onwards).
 
-1. **Request Target Version**:
-   * **MANDATORY**: Explicitly ask the user in chat what version string they want to release (e.g. `1.2`). Do not guess.
-2. **Update Gradle Configuration**:
-   Update the `version` variable in `emulinker/build.gradle.kts` to the specified version:
-   ```kotlin
-   version = "<specified-version>"
-   ```
-3. **Validate the Code**:
-   Run the full linting check and test suite:
+1. **P1. Request the target version.** **MANDATORY**: ask the user for the full version string (e.g. `1.1.0`). Do not guess. The tag is its `major.minor` (`1.1`).
+2. **P2. Bump the version** to `<version>` in all three places (the `verify-version` CI check fails if they disagree):
+   - `version = "<version>"` in `emulinker/build.gradle.kts`
+   - `JAR_FILE="./lib/emulinker-k-<version>.jar"` in `release/start-server.sh`
+   - `set "JAR_FILE=lib\emulinker-k-<version>.jar"` in `release/start-server.bat`
+
+   Leave `release/prod.txt` and `release/beta.txt` alone in this commit.
+3. **P3. Validate, commit and push directly to `master`:**
    ```bash
    ./gradlew spotlessCheck test
-   ```
-4. **Compile the JAR**:
-   Compile the JAR in production mode with the prerelease flag:
-   ```bash
-   ./gradlew jar -PprodBuild=true -Pprerelease=true
-   ```
-5. **Commit the Version Bump**:
-   ```bash
-   git add emulinker/build.gradle.kts
-   git commit -m "Bump version to <specified-version> for beta release"
+   git add emulinker/build.gradle.kts release/start-server.sh release/start-server.bat
+   git commit -m "Bump version to <version>"
    git push origin master
    ```
-6. **Create the Release Tag**:
-   Create a local Git tag named `<specified-version>-beta` (e.g., `1.2-beta`) and push it:
+4. **P4. Build the jar and zip** from that commit, with the prerelease flag off:
    ```bash
-   git tag <specified-version>-beta
-   git push origin <specified-version>-beta
+   ./gradlew clean jar buildRelease -PprodBuild=true -Pprerelease=false
    ```
-7. **Create the GitHub Pre-release**:
-   Create a pre-release on GitHub:
+   Outputs: `emulinker/build/libs/emulinker-k-<version>.jar` and `emulinker/build/distributions/emulinker-k-<version>.zip`. Check that the zip has the same layout as the previous release's zip (`unzip -l`), and that the server logs `EmuLinker-K version <version>` at startup.
+5. **P5. Create the tag** on the bump commit. A tag alone has no effect on users. Use a lightweight tag like the earlier ones:
    ```bash
-   gh release create <specified-version>-beta --prerelease --title "<specified-version>-beta"
+   git tag <major.minor> <bump commit>
+   git push origin refs/tags/<major.minor>
    ```
-8. **Upload JAR Asset**:
-   Upload the compiled JAR to the GitHub pre-release page:
+   For a patch release, move the existing tag instead (after confirmation): `git tag -f <major.minor> <bump commit>` and `git push origin refs/tags/<major.minor> --force`.
+6. **P6. Write release notes** covering everything since the last prod release (`git log prod..master`). Lead with a Quick Start (the `setup.sh` command for Linux/macOS, and "download the zip and run `start-server.bat`" for Windows), then notable changes, then fixes. Link `https://github.com/hopskipnfall/EmuLinker-K/compare/<previous tag>...<major.minor>`.
+7. **P7. Create the draft release** with both assets:
    ```bash
-   gh release upload <specified-version>-beta emulinker/build/libs/emulinker-k-<specified-version>.jar --clobber
+   gh release create <major.minor> --draft --verify-tag --title "<version>" \
+     --notes-file <notes file> \
+     emulinker/build/libs/emulinker-k-<version>.jar \
+     emulinker/build/distributions/emulinker-k-<version>.zip
    ```
-9. **Update Beta Manifest**:
-   Update `release/beta.txt` in the `master` branch:
+   For a patch release, update the existing release instead: `gh release edit <major.minor> --title "<version>"` and `gh release upload <major.minor> <jar> <zip> --clobber`, then delete the old version's assets.
+
+   Draft releases have no public download URLs, so they cannot be used for beta testing. Use workflow B for that.
+8. **P8. Publish** the draft once the user approves (on GitHub, or `gh release edit <major.minor> --draft=false`).
+9. **P9. Update the prod manifest** `release/prod.txt` through a pull request:
    ```properties
-   tag=<specified-version>-beta
-   version=<specified-version>
-   downloadUrl=https://github.com/hopskipnfall/EmuLinker-K/releases/download/<specified-version>-beta/emulinker-k-<specified-version>.jar
+   tag=<major.minor>
+   version=<version>
+   downloadUrl=https://github.com/hopskipnfall/EmuLinker-K/releases/download/<major.minor>/emulinker-k-<version>.jar
+   releaseNotes=https://github.com/hopskipnfall/EmuLinker-K/releases/tag/<major.minor>
    ```
-10. **Commit & Push Manifest**:
+10. **P10. Obtain explicit confirmation.** **CRITICAL**: ask the user in bold, e.g. **"Are you sure you want to update the prod tag to point to this commit?"**. Do not continue until they reply.
+11. **P11. Move the `prod` tag** to the merge commit of P9 (the commit must contain the new `prod.txt`):
     ```bash
-    git add release/beta.txt
-    git commit -m "Update beta release manifest to <specified-version>-beta"
-    git push origin master
+    git fetch origin --tags
+    git tag -f prod <merge commit>
+    git push origin refs/tags/prod --force
     ```
-11. **Update the `beta` Tag**:
-    Delete and recreate the `beta` tag locally, then force-push it to origin:
-    ```bash
-    git tag -d beta
-    git tag beta
-    git push origin beta --force
-    ```
+12. **P12. Point beta at the published release** if beta testers should stay on it: update `beta.txt` so its `downloadUrl` uses the published release (`releases/download/<major.minor>/...`), merge, and move the `beta` tag as in workflow B.
 
 ---
 
-### C. Production Release Workflow (`prod`)
-Use this workflow to release a stable production version.
+### B. Beta Workflow (`beta`)
+Use this workflow to let testers install a release candidate with `setup.sh --beta`, usually the jar built in P4 while the prod release is still a draft.
 
-1. **Request Target Version**:
-   * **MANDATORY**: Explicitly ask the user in chat what version string they want to release (e.g., `1.2`). Do not guess.
-2. **Update Gradle Configuration**:
-   Update the `version` variable in `emulinker/build.gradle.kts` to the specified version:
-   ```kotlin
-   version = "<specified-version>"
-   ```
-3. **Validate the Code**:
-   Run the full linting check and test suite:
+1. **B1. Host the jar at a public URL.** While the prod release is a draft, attach the jar to the old `0.6.3` pre-release, which is reused as a hosting spot:
    ```bash
-   ./gradlew spotlessCheck test
+   gh release upload 0.6.3 emulinker/build/libs/emulinker-k-<version>.jar
    ```
-4. **Compile the JAR**:
-   Compile the JAR in production mode with the prerelease flag turned off:
-   ```bash
-   ./gradlew jar -PprodBuild=true -Pprerelease=false
-   ```
-5. **Commit the Version Bump**:
-   ```bash
-   git add emulinker/build.gradle.kts
-   git commit -m "Bump version to <specified-version> for production release"
-   git push origin master
-   ```
-6. **Create the Git Version Tag**:
-   Create a local Git tag named `<specified-version>` (e.g., `1.2`) and push it:
-   ```bash
-   git tag <specified-version>
-   git push origin <specified-version>
-   ```
-7. **Create the GitHub Draft Release**:
-   Create a new release on GitHub, marked as a **Draft**:
-   ```bash
-   gh release create <specified-version> --draft --title "<specified-version>"
-   ```
-8. **Upload JAR Asset**:
-   Upload the compiled JAR to the GitHub draft release page:
-   ```bash
-   gh release upload <specified-version> emulinker/build/libs/emulinker-k-<specified-version>.jar --clobber
-   ```
-9. **Update Production Manifest**:
-   Update `release/prod.txt` in the `master` branch:
+   Verify that `https://github.com/hopskipnfall/EmuLinker-K/releases/download/0.6.3/emulinker-k-<version>.jar` downloads the same file. Remove the asset once the prod release is published and beta points at it (P12).
+2. **B2. Update the beta manifest** `release/beta.txt` through a pull request:
    ```properties
-   tag=<specified-version>
-   version=<specified-version>
-   downloadUrl=https://github.com/hopskipnfall/EmuLinker-K/releases/download/<specified-version>/emulinker-k-<specified-version>.jar
+   tag=<major.minor>
+   version=<version>
+   downloadUrl=https://github.com/hopskipnfall/EmuLinker-K/releases/download/0.6.3/emulinker-k-<version>.jar
+   releaseNotes=https://github.com/hopskipnfall/EmuLinker-K/releases/tag/<major.minor>
    ```
-10. **Commit & Push Manifest**:
-    ```bash
-    git add release/prod.txt
-    git commit -m "Update production release manifest to <specified-version>"
-    git push origin master
-    ```
-11. **Obtain Explicit Confirmation**:
-    * **CRITICAL**: You MUST output a bold confirmation question to the user in chat asking for explicit permission to update the `prod` tag (e.g., **"Are you sure you want to update the prod tag to point to this commit?"**). Do not run the next command until the user replies.
-12. **Update the `prod` Tag**:
-    After confirmation, delete and recreate the `prod` tag locally, then force-push it to origin:
-    ```bash
-    git tag -d prod
-    git tag prod
-    git push origin prod --force
-    ```
+   `tag=` must name a ref whose `start-server.sh` launches `emulinker-k-<version>.jar` (the tag from P5, or `beta` itself once it is moved).
+3. **B3. Obtain explicit confirmation** to move the `beta` tag, then move it to the merge commit of B2 (it must contain the new `beta.txt`):
+   ```bash
+   git fetch origin --tags
+   git tag -f beta <merge commit>
+   git push origin refs/tags/beta --force
+   ```
+4. **B4. Tell the user how to test:**
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/hopskipnfall/EmuLinker-K/master/release/setup.sh | bash -s -- --beta
+   ```
+   Until prod is promoted, `start-server.sh` will print "Update Available" (beta version vs prod version) and then start normally.
 
 ---
 
 ## Common Mistakes
 
-1. **Forgetting User Prompts**: Running production tag force-pushes without asking the user for confirmation first.
-2. **Missing Prerelease Flag**: Forgetting to pass `-Pprerelease=false` when compiling production versions, or `-Pprerelease=true` when compiling dev/beta versions.
-3. **Local Tag Sync Issues**: Forgetting to delete tags locally (`git tag -d <tag>`) before recreating them when shifting channel tags (`dev`, `beta`, `prod`).
+1. **Forgetting User Prompts**: Moving the `prod`, `beta` or `dev` tags without asking the user for confirmation first.
+2. **Missing Prerelease Flag**: Forgetting `-Pprerelease=false` for prod builds, or `-Pprerelease=true` for dev builds. The flag only changes the displayed version string (`<version> (pre-release)`).
+3. **Partial version bump**: Updating `build.gradle.kts` but not the jar name in `start-server.sh` and `start-server.bat`. CI's `verify-version` check fails, and `setup.sh` installs a start script that looks for a jar that does not exist.
+4. **Forgetting the zip**: Uploading only the jar. Windows users install from the zip.
+5. **Editing a manifest but not moving its tag**: `setup.sh` reads `prod.txt` and `beta.txt` from the `prod` and `beta` tags, not from `master`.
+6. **Using a draft release URL for beta**: Draft assets are not publicly downloadable.
+7. **Local Tag Sync Issues**: Run `git fetch origin --tags` before moving a tag, so the move starts from the remote state.
