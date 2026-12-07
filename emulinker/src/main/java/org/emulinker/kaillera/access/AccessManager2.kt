@@ -169,14 +169,15 @@ class AccessManager2(private val flags: RuntimeFlags, private val taskScheduler:
     val file = accessFile ?: throw AccessException("The access file is not available.")
     try {
       val entry = buildList {
-        add("")
         add("# Permanent ban issued by ${sanitizeForConfig(issuer ?: "Unknown")}")
         if (reason != null) add("# Reason: ${sanitizeForConfig(reason)}")
         add("ipaddress,DENY,${sanitizeForConfig(addressPattern, stripCommas = true)}")
       }
       // The first matching ipaddress rule wins, and the shipped file ends with `ipaddress,ALLOW,*`,
-      // so a ban appended to the end would never apply. Put it ahead of the existing rules.
-      insertBeforeFirstAddressRule(file, entry)
+      // so a ban appended after it would never apply. Insert ahead of the first ALLOW rule rather
+      // than the first DENY rule so repeated bans append in chronological order and keep each ban's
+      // comment header directly above its own DENY line.
+      insertBeforeFirstAllowAddressRule(file, entry)
       loadAccess()
     } catch (e: IOException) {
       logger.atSevere().withCause(e).log("Failed to write to access file")
@@ -185,23 +186,35 @@ class AccessManager2(private val flags: RuntimeFlags, private val taskScheduler:
   }
 
   /**
-   * Inserts [entry] into [file] before the first `ipaddress,` rule (or at the end if there is
+   * Inserts [entry] into [file] before the first `ipaddress,ALLOW,` rule (or at the end if there is
    * none), leaving every other byte as it was.
    *
    * The file is rewritten in place rather than replaced by a temporary file: that keeps its
    * permissions and ownership, follows a symlink, and works for a bind-mounted single file. The
    * content is a few kilobytes written with a single call.
    */
-  private fun insertBeforeFirstAddressRule(file: File, entry: List<String>) {
+  private fun insertBeforeFirstAllowAddressRule(file: File, entry: List<String>) {
     val original = file.readBytes()
     val eol = if (containsCrLf(original)) "\r\n" else "\n"
-    val block = entry.joinToString(separator = eol, postfix = eol).toByteArray(flags.charset)
+    val offset = findFirstAllowAddressRule(original)
+    val prefixEnd = if (offset == -1) original.size else offset
+    val leadingPrefix = buildString {
+      if (offset == -1 && original.isNotEmpty() && original.last() != '\n'.code.toByte()) {
+        append(eol)
+      }
+      if (!precededByBlankLine(original, prefixEnd)) {
+        append(eol)
+      }
+    }
+    val trailingSuffix = if (offset == -1) eol else eol + eol
+    val block =
+      (leadingPrefix + entry.joinToString(separator = eol) + trailingSuffix).toByteArray(
+        flags.charset
+      )
 
-    val offset = findFirstAddressRule(original)
     val result =
       if (offset == -1) {
-        val needsNewline = original.isNotEmpty() && original.last() != '\n'.code.toByte()
-        original + (if (needsNewline) eol.toByteArray(flags.charset) else ByteArray(0)) + block
+        original + block
       } else {
         original.copyOfRange(0, offset) + block + original.copyOfRange(offset, original.size)
       }
@@ -213,22 +226,71 @@ class AccessManager2(private val flags: RuntimeFlags, private val taskScheduler:
       it > 0 && bytes[it] == '\n'.code.toByte() && bytes[it - 1] == '\r'.code.toByte()
     }
 
-  /** Byte offset of the start of the first line that is an `ipaddress,` rule, or -1. */
-  private fun findFirstAddressRule(bytes: ByteArray): Int {
-    val prefix = "ipaddress,".toByteArray(Charsets.US_ASCII)
+  private fun precededByBlankLine(bytes: ByteArray, end: Int): Boolean {
+    if (end == 0) return true
+    if (bytes[end - 1] != '\n'.code.toByte()) return false
+    var i = end - 2
+    if (i >= 0 && bytes[i] == '\r'.code.toByte()) i--
+    while (i >= 0 && bytes[i] != '\n'.code.toByte()) {
+      val b = bytes[i]
+      if (b != ' '.code.toByte() && b != '\t'.code.toByte()) return false
+      i--
+    }
+    return true
+  }
+
+  /** Byte offset of the start of the first `ipaddress,ALLOW,` rule, or -1 if there is none. */
+  private fun findFirstAllowAddressRule(bytes: ByteArray): Int {
     var lineStart = 0
     while (lineStart < bytes.size) {
-      val matches =
-        lineStart + prefix.size <= bytes.size &&
-          prefix.indices.all {
-            (bytes[lineStart + it].toInt().toChar()).lowercaseChar() == prefix[it].toInt().toChar()
-          }
-      if (matches) return lineStart
       val newline = bytes.indexOf('\n'.code.toByte(), lineStart)
+      val lineEnd = if (newline == -1) bytes.size else newline
+      if (isAddressAllowRule(bytes, lineStart, lineEnd)) return lineStart
       if (newline == -1) return -1
       lineStart = newline + 1
     }
     return -1
+  }
+
+  /**
+   * Checks whether `bytes[start, end)` matches an `ipaddress,ALLOW,<pattern>` rule under the same
+   * comma-delimited tokenization as [parseAccessLine] and [AddressAccess].
+   */
+  private fun isAddressAllowRule(bytes: ByteArray, start: Int, end: Int): Boolean {
+    val lineEnd = if (end > start && bytes[end - 1] == '\r'.code.toByte()) end - 1 else end
+    var pos = start
+    while (pos < lineEnd && bytes[pos] == ','.code.toByte()) pos++
+    val typeStart = pos
+    while (pos < lineEnd && bytes[pos] != ','.code.toByte()) pos++
+    if (!matchesAsciiIgnoreCase(bytes, typeStart, pos, "ipaddress")) return false
+
+    while (pos < lineEnd && bytes[pos] == ','.code.toByte()) pos++
+    val actionStart = pos
+    while (pos < lineEnd && bytes[pos] != ','.code.toByte()) pos++
+    if (!matchesAsciiIgnoreCase(bytes, actionStart, pos, "allow")) return false
+
+    while (pos < lineEnd && bytes[pos] == ','.code.toByte()) pos++
+    val patternStart = pos
+    while (pos < lineEnd && bytes[pos] != ','.code.toByte()) pos++
+    if (pos == patternStart) return false
+
+    while (pos < lineEnd && bytes[pos] == ','.code.toByte()) pos++
+    return pos == lineEnd
+  }
+
+  private fun matchesAsciiIgnoreCase(
+    bytes: ByteArray,
+    start: Int,
+    end: Int,
+    expectedLower: String,
+  ): Boolean {
+    if (end - start != expectedLower.length) return false
+    for (i in expectedLower.indices) {
+      val b = bytes[start + i].toInt() and 0xFF
+      val lower = if (b in 'A'.code..'Z'.code) b + ('a'.code - 'A'.code) else b
+      if (lower != expectedLower[i].code) return false
+    }
+    return true
   }
 
   private fun ByteArray.indexOf(value: Byte, from: Int): Int {
