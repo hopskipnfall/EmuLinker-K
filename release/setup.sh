@@ -277,6 +277,10 @@ PREVIOUS_CHANNEL=""
 if [ -f "$INSTALL_DIR/release-channel.txt" ]; then
     PREVIOUS_CHANNEL=$(head -n 1 "$INSTALL_DIR/release-channel.txt" | tr -d '[:space:]')
 fi
+if [ -n "$TAG_ARG" ]; then
+    # --tag reads prod.txt from that ref (it wins over --beta above), so it is not a beta install.
+    RELEASE_CHANNEL="prod"
+fi
 echo "$RELEASE_CHANNEL" > "$INSTALL_DIR/release-channel.txt"
 if [ "$PREVIOUS_CHANNEL" == "beta" ] && [ "$RELEASE_CHANNEL" != "beta" ]; then
     echo "📌 Switched this server from the beta channel back to the stable channel."
