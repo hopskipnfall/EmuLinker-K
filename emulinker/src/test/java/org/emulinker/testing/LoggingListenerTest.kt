@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.test.TestResult
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.string.shouldContain
 import java.util.concurrent.CountDownLatch
@@ -28,6 +29,7 @@ class LoggingListenerTest :
         }
 
       error.message shouldContain "Found unexpected log messages"
+      TestLoggingBackend.logs.snapshot().shouldBeEmpty()
     }
 
     test("afterEach passes when all logs from a passing test were matched") {
@@ -36,6 +38,7 @@ class LoggingListenerTest :
       TestLoggingBackend.logs.shouldHaveLoggedMatching(Regex("expected warning"))
 
       listener.afterEach(testCase, TestResult.Success(Duration.ZERO))
+      TestLoggingBackend.logs.snapshot().shouldBeEmpty()
     }
 
     test("afterEach does not mask an existing test failure") {
@@ -46,6 +49,7 @@ class LoggingListenerTest :
         testCase,
         TestResult.Failure(Duration.ZERO, AssertionError("actual failure")),
       )
+      TestLoggingBackend.logs.snapshot().shouldBeEmpty()
     }
 
     test("afterEach does not mask an existing test error") {
@@ -56,6 +60,15 @@ class LoggingListenerTest :
         testCase,
         TestResult.Error(Duration.ZERO, RuntimeException("actual error")),
       )
+      TestLoggingBackend.logs.snapshot().shouldBeEmpty()
+    }
+
+    test("afterEach does not throw on an ignored test") {
+      listener.beforeEach(testCase)
+      TestLoggingBackend.logs.add("test.Logger", "warning logged before ignore")
+
+      listener.afterEach(testCase, TestResult.Ignored("skipped"))
+      TestLoggingBackend.logs.snapshot().shouldBeEmpty()
     }
 
     test("LogCollection supports concurrent writes and snapshots safely") {
@@ -94,6 +107,7 @@ class LoggingListenerTest :
         writerFutures.forEach { it.get(5, TimeUnit.SECONDS) }
         readerFuture.get(5, TimeUnit.SECONDS)
       } finally {
+        done.set(true)
         pool.shutdownNow()
       }
 

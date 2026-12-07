@@ -10,6 +10,8 @@ class ProtocolBaseTestCharsetTest :
   FunSpec({
     val shiftJis = Charset.forName("Shift_JIS")
 
+    afterEach { ProtocolCharset.overrideForTesting(shiftJis) }
+
     test("resets ProtocolCharset to Shift_JIS before subclass property initializers run") {
       ProtocolCharset.overrideForTesting(Charsets.UTF_8)
 

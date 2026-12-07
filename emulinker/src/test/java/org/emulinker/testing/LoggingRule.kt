@@ -79,8 +79,8 @@ object TestLoggingBackend : LoggerBackend() {
 
 /**
  * Enforces that logs of levels [WARNING] and [SEVERE] are explicitly expected in tests: clears
- * recorded [WARNING]/[SEVERE] logs before each leaf test and asserts that no unexpected logs remain
- * after a passing test.
+ * recorded [WARNING]/[SEVERE] logs before each leaf test, asserts that no unexpected logs remain
+ * after a passing test, and always clears recorded logs afterward.
  */
 class LoggingListener : BeforeEachListener, AfterEachListener {
   override suspend fun beforeEach(testCase: TestCase) {
@@ -88,10 +88,14 @@ class LoggingListener : BeforeEachListener, AfterEachListener {
   }
 
   override suspend fun afterEach(testCase: TestCase, result: TestResult) {
-    if (result.isSuccess) {
-      withClue("Found unexpected log messages") {
-        TestLoggingBackend.logs.snapshot().shouldBeEmpty()
+    try {
+      if (result.isSuccess) {
+        withClue("Found unexpected log messages") {
+          TestLoggingBackend.logs.snapshot().shouldBeEmpty()
+        }
       }
+    } finally {
+      TestLoggingBackend.logs.clear()
     }
   }
 }
