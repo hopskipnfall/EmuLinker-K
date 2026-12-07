@@ -12,21 +12,38 @@ import io.kotest.core.test.TestCase
 import io.kotest.engine.test.TestResult
 import io.kotest.matchers.collections.shouldBeEmpty
 import java.lang.RuntimeException
+import java.util.Collections
 import java.util.logging.Level
 import java.util.logging.Level.SEVERE
 import java.util.logging.Level.WARNING
 
 /** Stores information about logs that occurred during test execution. */
 class LogCollection {
-  val loggerToMessage = mutableListOf<Pair<String, String>>()
+  val loggerToMessage: MutableList<Pair<String, String>> =
+    Collections.synchronizedList(mutableListOf())
+
+  fun add(loggerName: String, message: String) {
+    loggerToMessage.add(loggerName to message)
+  }
+
+  fun clear() {
+    loggerToMessage.clear()
+  }
+
+  fun snapshot(): List<Pair<String, String>> =
+    synchronized(loggerToMessage) { loggerToMessage.toList() }
 
   fun shouldHaveLoggedMatching(regex: Regex) {
-    val matched = loggerToMessage.filter { it.second.matches(regex) }
-    if (matched.isNotEmpty()) {
-      loggerToMessage.remove(matched.first())
-    } else {
-      fail("Regex $regex did not match any logs in $loggerToMessage.")
-    }
+    val snapshot =
+      synchronized(loggerToMessage) {
+        val matchIndex = loggerToMessage.indexOfFirst { it.second.matches(regex) }
+        if (matchIndex >= 0) {
+          loggerToMessage.removeAt(matchIndex)
+          return
+        }
+        loggerToMessage.toList()
+      }
+    fail("Regex $regex did not match any logs in $snapshot.")
   }
 }
 
@@ -56,23 +73,29 @@ object TestLoggingBackend : LoggerBackend() {
         SimpleMessageFormatter.format(logData) { _, message, _ -> sb.append(message) }
         sb.toString()
       }
-    logs.loggerToMessage.add(logData.loggerName!! to message)
+    logs.add(logData.loggerName!!, message)
   }
 }
 
 /**
  * Enforces that logs of levels [WARNING] and [SEVERE] are explicitly expected in tests: clears
- * recorded [WARNING]/[SEVERE] logs before each leaf test and asserts that no unexpected logs remain
- * afterward.
+ * recorded [WARNING]/[SEVERE] logs before each leaf test, asserts that no unexpected logs remain
+ * after a passing test, and always clears recorded logs afterward.
  */
 class LoggingListener : BeforeEachListener, AfterEachListener {
   override suspend fun beforeEach(testCase: TestCase) {
-    TestLoggingBackend.logs.loggerToMessage.clear()
+    TestLoggingBackend.logs.clear()
   }
 
   override suspend fun afterEach(testCase: TestCase, result: TestResult) {
-    withClue("Found unexpected log messages") {
-      TestLoggingBackend.logs.loggerToMessage.shouldBeEmpty()
+    try {
+      if (result.isSuccess) {
+        withClue("Found unexpected log messages") {
+          TestLoggingBackend.logs.snapshot().shouldBeEmpty()
+        }
+      }
+    } finally {
+      TestLoggingBackend.logs.clear()
     }
   }
 }

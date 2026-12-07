@@ -12,16 +12,15 @@ import org.emulinker.util.ProtocolCharset
 
 abstract class ProtocolBaseTest(body: FunSpec.() -> Unit = {}) :
   FunSpec({
+    ProtocolCharset.overrideForTesting(SHIFT_JIS)
     extension(LoggingListener())
 
-    beforeSpec { ProtocolCharset.overrideForTesting(Charset.forName("Shift_JIS")) }
+    beforeSpec { ProtocolCharset.overrideForTesting(SHIFT_JIS) }
 
     body()
   }) {
   companion object {
-    init {
-      ProtocolCharset.overrideForTesting(Charset.forName("Shift_JIS"))
-    }
+    private val SHIFT_JIS: Charset = Charset.forName("Shift_JIS")
 
     protected const val MESSAGE_NUMBER = 42
   }
