@@ -632,8 +632,10 @@ class AdminCommandAction : V086Action<Chat> {
       val oldTrivia = server.trivia
       if (oldTrivia != null) {
         oldTrivia.stop()
-        val stopped = joinTriviaThread(server.triviaThread, stopTimeoutMs)
-        if (wasRunning && stopped) {
+        if (!joinTriviaThread(server.triviaThread, stopTimeoutMs)) {
+          throw ActionException("Previous trivia is still stopping, try again.")
+        }
+        if (wasRunning) {
           oldTrivia.saveScores(true)
         }
       }
@@ -660,8 +662,10 @@ class AdminCommandAction : V086Action<Chat> {
       val oldTrivia = server.trivia ?: throw ActionException("Trivia needs to be started first!")
       val wasRunning = server.switchTrivia
       oldTrivia.stop()
-      val stopped = joinTriviaThread(server.triviaThread, stopTimeoutMs)
-      if (wasRunning && stopped) {
+      if (!joinTriviaThread(server.triviaThread, stopTimeoutMs)) {
+        throw ActionException("Previous trivia is still stopping, try again.")
+      }
+      if (wasRunning) {
         oldTrivia.saveScores(false)
       }
       server.switchTrivia = false
@@ -1059,7 +1063,8 @@ class AdminCommandAction : V086Action<Chat> {
      * checks user ID first and then user name, and is never handed to [InetAddress.getByName]
      * (which accepts `"5"` as `0.0.0.5`). IP literals are parsed purely in memory via [NetUtil] so
      * nicknames containing `:` cannot trigger a blocking DNS lookup on the network thread, and the
-     * DNS fallback only runs for plausible RFC 1123 host names.
+     * DNS fallback only runs for plausible multi-label RFC 1123 host names (at least two
+     * dot-separated labels) so single-label offline nicknames never stall packet handling.
      */
     internal fun resolveTarget(
       target: String,
@@ -1079,9 +1084,11 @@ class AdminCommandAction : V086Action<Chat> {
       val user = server.usersMap.values.firstOrNull { it.name.equals(target, ignoreCase = true) }
       if (user != null) return user.connectSocketAddress.address to user.name
 
-      // Last resort, kept for admins who pass a host name. Only attempt DNS for plausible RFC 1123
-      // host names so numeric/dotted-numeric inputs (which InetAddress.getByName parses as IPv4
-      // shorthand) and nicknames with non-hostname characters never trigger blocking DNS lookups.
+      // Last resort, kept for admins who pass a multi-label host name. Requiring at least two
+      // RFC 1123 labels ensures single-label offline nicknames (like "bob" or "Mario-64"),
+      // numeric/dotted-numeric inputs (which InetAddress.getByName parses as IPv4 shorthand), and
+      // nicknames with non-hostname characters never trigger blocking DNS lookups on the network
+      // thread.
       if (targetId == null && isPlausibleHostname(target)) {
         try {
           return hostResolver(target) to null
@@ -1096,7 +1103,9 @@ class AdminCommandAction : V086Action<Chat> {
       val normalized = if (target.endsWith('.')) target.dropLast(1) else target
       if (normalized.isEmpty() || normalized.length > 253) return false
       if (normalized.all { it in '0'..'9' || it == '.' }) return false
-      return normalized.split('.').all { label ->
+      val labels = normalized.split('.')
+      if (labels.size < 2) return false
+      return labels.all { label ->
         label.length in 1..63 &&
           label.first().isAsciiAlphanumeric() &&
           label.last().isAsciiAlphanumeric() &&

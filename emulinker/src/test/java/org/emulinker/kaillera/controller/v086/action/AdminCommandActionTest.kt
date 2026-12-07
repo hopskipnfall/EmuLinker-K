@@ -5,10 +5,12 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.datatest.withTests
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainInOrder
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -190,10 +192,19 @@ class AdminCommandActionTest :
         }
       }
 
-      context("hostname fallback is still used for valid hostnames") {
+      context("single-label names fail without triggering DNS") {
+        val offlineServer = mockServer()
+        withTests("bob", "player1", "Mario-64", "localhost", "host.") { singleLabel ->
+          shouldThrow<ActionException> {
+            AdminCommandAction.resolveTarget(singleLabel, offlineServer, noDns)
+          }
+        }
+      }
+
+      context("hostname fallback is still used for valid multi-label hostnames") {
         val expected = InetAddress.getByName("203.0.113.5")
-        withTests("example.com", "localhost", "my-host.example.com", "sub1.foo.org", "host.") {
-          hostname ->
+        withTests("example.com", "my-host.example.com", "sub1.foo.org", "example.com.") { hostname
+          ->
           val (address, name) =
             AdminCommandAction.resolveTarget(hostname, server) { host ->
               host shouldBe hostname
@@ -305,7 +316,7 @@ class AdminCommandActionTest :
         }
       }
 
-      test("/triviareset skips saveScores when the previous trivia thread times out") {
+      test("/triviareset aborts when the previous trivia thread times out and succeeds on retry") {
         val (server, clientHandler, events) = buildTriviaFixture()
         val started = CountDownLatch(1)
         val allowExit = CountDownLatch(1)
@@ -320,12 +331,44 @@ class AdminCommandActionTest :
 
           val oldTrivia: Trivia = mock {
             on { stop() } doAnswer { events += "stop" }
-            on { saveScores(any()) } doAnswer { events += "saveScores" }
+            on { saveScores(any()) } doAnswer
+              { inv ->
+                events += "saveScores(${inv.getArgument<Boolean>(0)})"
+              }
           }
           val replacementTrivia: Trivia = mock()
+          val replacementCreated = AtomicBoolean(false)
           server.trivia = oldTrivia
           server.triviaThread = oldThread
           server.switchTrivia = true
+
+          val error =
+            shouldThrow<ActionException> {
+              AdminCommandAction()
+                .processTrivia(
+                  "/triviareset",
+                  server,
+                  clientHandler.user,
+                  clientHandler,
+                  triviaFactory = {
+                    replacementCreated.set(true)
+                    replacementTrivia
+                  },
+                  stopTimeoutMs = 50L,
+                )
+            }
+
+          error.message shouldBe "Previous trivia is still stopping, try again."
+          oldThread.isAlive.shouldBeTrue()
+          replacementCreated.get().shouldBeFalse()
+          server.trivia shouldBeSameInstanceAs oldTrivia
+          server.triviaThread shouldBeSameInstanceAs oldThread
+          server.switchTrivia.shouldBeTrue()
+          events shouldContainExactly listOf("stop")
+
+          allowExit.countDown()
+          oldThread.join(1_000)
+          oldThread.isAlive.shouldBeFalse()
 
           AdminCommandAction()
             .processTrivia(
@@ -333,16 +376,23 @@ class AdminCommandActionTest :
               server,
               clientHandler.user,
               clientHandler,
-              triviaFactory = { replacementTrivia },
+              triviaFactory = {
+                replacementCreated.set(true)
+                replacementTrivia
+              },
               stopTimeoutMs = 50L,
             )
 
-          oldThread.isAlive.shouldBeTrue()
-          server.trivia shouldBe replacementTrivia
+          replacementCreated.get().shouldBeTrue()
+          server.trivia shouldBeSameInstanceAs replacementTrivia
           server.triviaThread shouldNotBeSameInstanceAs oldThread
-          events shouldContainInOrder
-            listOf("stop", "announce:<Trivia> SupraTrivia has been reset!")
-          events.shouldNotContain("saveScores")
+          events shouldContainExactly
+            listOf(
+              "stop",
+              "stop",
+              "saveScores(true)",
+              "announce:<Trivia> SupraTrivia has been reset!",
+            )
         } finally {
           allowExit.countDown()
           server.trivia?.stop()
@@ -425,7 +475,7 @@ class AdminCommandActionTest :
         events.shouldNotContain("saveScores")
       }
 
-      test("/triviaoff skips saveScores when the trivia thread times out") {
+      test("/triviaoff aborts when the trivia thread times out and succeeds on retry") {
         val (server, clientHandler, events) = buildTriviaFixture()
         val started = CountDownLatch(1)
         val allowExit = CountDownLatch(1)
@@ -440,11 +490,37 @@ class AdminCommandActionTest :
 
           val oldTrivia: Trivia = mock {
             on { stop() } doAnswer { events += "stop" }
-            on { saveScores(any()) } doAnswer { events += "saveScores" }
+            on { saveScores(any()) } doAnswer
+              { inv ->
+                events += "saveScores(${inv.getArgument<Boolean>(0)})"
+              }
           }
           server.trivia = oldTrivia
           server.triviaThread = oldThread
           server.switchTrivia = true
+
+          val error =
+            shouldThrow<ActionException> {
+              AdminCommandAction()
+                .processTrivia(
+                  "/triviaoff",
+                  server,
+                  clientHandler.user,
+                  clientHandler,
+                  stopTimeoutMs = 50L,
+                )
+            }
+
+          error.message shouldBe "Previous trivia is still stopping, try again."
+          oldThread.isAlive.shouldBeTrue()
+          server.trivia shouldBeSameInstanceAs oldTrivia
+          server.triviaThread shouldBeSameInstanceAs oldThread
+          server.switchTrivia.shouldBeTrue()
+          events shouldContainExactly listOf("stop")
+
+          allowExit.countDown()
+          oldThread.join(1_000)
+          oldThread.isAlive.shouldBeFalse()
 
           AdminCommandAction()
             .processTrivia(
@@ -455,12 +531,11 @@ class AdminCommandActionTest :
               stopTimeoutMs = 50L,
             )
 
-          oldThread.isAlive.shouldBeTrue()
           server.trivia.shouldBeNull()
           server.triviaThread.shouldBeNull()
           server.switchTrivia.shouldBeFalse()
-          events shouldContainInOrder listOf("stop", "announce:SupraTrivia has been stopped!")
-          events.shouldNotContain("saveScores")
+          events shouldContainExactly
+            listOf("stop", "stop", "saveScores(false)", "announce:SupraTrivia has been stopped!")
         } finally {
           allowExit.countDown()
           oldThread.join(1_000)
