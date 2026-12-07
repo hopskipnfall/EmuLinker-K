@@ -5,6 +5,71 @@
 
 set -e
 
+usage() {
+    cat << 'EOF'
+Usage: setup.sh [OPTIONS]
+
+Options:
+  --beta         Install or upgrade from the beta release channel
+  --tag <tag>    Install or upgrade from a specific git tag or branch
+  -h, --help     Show this help message and exit
+EOF
+}
+
+# --- Argument Parsing ---
+# Done first so --help, unknown options, or a bad --tag exit cleanly before touching any files.
+RELEASE_CHANNEL="prod"
+TAG_ARG=""
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --beta)
+            RELEASE_CHANNEL="beta"
+            shift # Remove --beta
+            ;;
+        --tag)
+            if [ $# -lt 2 ] || [ -z "$2" ]; then
+                echo "❌ Error: --tag requires a value." >&2
+                usage >&2
+                exit 1
+            fi
+            TAG_ARG="$2"
+            shift 2 # Remove --tag and its value
+            ;;
+        --tag=*)
+            TAG_ARG="${1#*=}"
+            if [ -z "$TAG_ARG" ]; then
+                echo "❌ Error: --tag requires a value." >&2
+                usage >&2
+                exit 1
+            fi
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "❌ Error: Unknown option: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+# The tag is interpolated into download URLs, so only allow characters that can appear in a git
+# tag or branch name (and reject leading '-', leading/trailing/double '/', '.', or '..' traversal).
+if [ -n "$TAG_ARG" ] && {
+    [[ ! "$TAG_ARG" =~ ^[A-Za-z0-9._/-]+$ ]] ||
+    [[ "$TAG_ARG" == *..* ]] ||
+    [[ "$TAG_ARG" == -* ]] ||
+    [[ "$TAG_ARG" == /* || "$TAG_ARG" == */ || "$TAG_ARG" == *//* || "$TAG_ARG" == "." ]]
+}; then
+    echo "❌ Error: Invalid --tag value." >&2
+    usage >&2
+    exit 1
+fi
+
 # --- ASCII Art & Welcome ---
 
 echo -e "\033[1;36m"
@@ -19,36 +84,6 @@ EOF
 echo -e "\033[0m"
 echo -e "👋 Welcome to the \033[1mEmuLinker-K\033[0m setup wizard!"
 echo ""
-
-# --- Argument Parsing ---
-# Done first so that --help style mistakes or a bad --tag cannot leave a half-upgraded install.
-RELEASE_CHANNEL="prod"
-TAG_ARG=""
-
-while [[ $# -gt 0 ]]; do
-    case $1 in
-        --beta)
-            RELEASE_CHANNEL="beta"
-            shift # Remove --beta
-            ;;
-        --tag)
-            TAG_ARG="$2"
-            shift # Remove --tag
-            shift # Remove value
-            ;;
-        *)
-            # Unknown option
-            shift
-            ;;
-    esac
-done
-
-# The tag is interpolated into download URLs, so only allow characters that can appear in a git
-# tag or branch name.
-if [ -n "$TAG_ARG" ] && { [[ ! "$TAG_ARG" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TAG_ARG" == *..* ]]; }; then
-    echo "❌ Error: Invalid --tag value."
-    exit 1
-fi
 
 # --- Detection Logic ---
 
@@ -137,6 +172,18 @@ mkdir -p "$INSTALL_DIR/conf"
 # Download files
 echo "⬇️  Downloading configuration and scripts..."
 
+ACTIVE_DOWNLOAD=""
+cleanup_download() {
+    if [ -n "$ACTIVE_DOWNLOAD" ]; then
+        rm -f "$ACTIVE_DOWNLOAD"
+        ACTIVE_DOWNLOAD=""
+    fi
+}
+trap cleanup_download EXIT
+trap 'cleanup_download; exit 129' HUP
+trap 'cleanup_download; exit 130' INT
+trap 'cleanup_download; exit 143' TERM
+
 download_file() {
     local file=$1
     local dest=$2
@@ -144,12 +191,19 @@ download_file() {
     echo "   📦 Downloading $file..."
     # Download to a temporary file first: with -f an HTTP error fails instead of saving the error
     # page, and the existing file is only replaced once the download succeeded.
-    if ! curl -fsS --retry 2 -o "$dest.download" "$url"; then
-        rm -f "$dest.download"
+    ACTIVE_DOWNLOAD="$dest.download"
+    if ! curl -fsS --retry 2 -o "$ACTIVE_DOWNLOAD" "$url"; then
+        cleanup_download
         echo "❌ Error: Could not download $file from $url"
         exit 1
     fi
-    mv "$dest.download" "$dest"
+    # Preserve execute permissions before replacing an existing script so a later download failure
+    # cannot leave an upgraded start-server.sh or stop-server.sh non-executable.
+    if [ -x "$dest" ]; then
+        chmod +x "$ACTIVE_DOWNLOAD"
+    fi
+    mv "$ACTIVE_DOWNLOAD" "$dest"
+    ACTIVE_DOWNLOAD=""
 }
 
 # Download JAR
@@ -174,12 +228,14 @@ fi
 
 if [ "$DOWNLOAD_JAR" = true ]; then
     echo "   📦 Downloading emulinker-k-$VERSION.jar..."
-    if ! curl -fsSL --retry 2 -o "$JAR_PATH.download" "$DOWNLOAD_URL"; then
-        rm -f "$JAR_PATH.download"
+    ACTIVE_DOWNLOAD="$JAR_PATH.download"
+    if ! curl -fsSL --retry 2 -o "$ACTIVE_DOWNLOAD" "$DOWNLOAD_URL"; then
+        cleanup_download
         echo "❌ Error: Could not download the server jar from $DOWNLOAD_URL"
         exit 1
     fi
-    mv "$JAR_PATH.download" "$JAR_PATH"
+    mv "$ACTIVE_DOWNLOAD" "$JAR_PATH"
+    ACTIVE_DOWNLOAD=""
 fi
 
 # Download other files
@@ -243,7 +299,7 @@ if [ -f "$QUESTIONS_FILE" ]; then
         IS_EMPTY=false
 
         # Escape regex metacharacters (the dots in keys, for example).
-        KEY_RE=$(printf '%s' "$KEY" | sed -e 's/[][\\.*^$/]/\\&/g')
+        KEY_RE=$(printf '%s\n' "$KEY" | sed -e 's/[][\\.*^$/]/\\&/g')
 
         if ! grep -q "^$KEY_RE=" "$CFG_FILE"; then
             IS_MISSING=true
@@ -297,11 +353,12 @@ if [ -f "$QUESTIONS_FILE" ]; then
 
                 if [ "$VALID_INPUT" = true ]; then
                     # In a .properties file a backslash starts an escape sequence, so double it.
-                    ANSWER_CFG="${ANSWER//\\/\\\\}"
+                    # Use sed instead of ${ANSWER//\\/\\\\}, which is a no-op on macOS Bash 3.2.
+                    ANSWER_CFG=$(printf '%s\n' "$ANSWER" | sed -e 's/\\/\\\\/g')
                     if [ "$IS_EMPTY" = true ]; then
                         # Escape what is special in the replacement part of the sed expression: the
                         # delimiter, & (which would insert the matched text) and backslashes.
-                        ANSWER_ESCAPED=$(printf '%s' "$ANSWER_CFG" | sed -e 's/[\/&\\]/\\&/g')
+                        ANSWER_ESCAPED=$(printf '%s\n' "$ANSWER_CFG" | sed -e 's/[\/&\\]/\\&/g')
                         "${SED_CMD[@]}" "s/^$KEY_RE=$/$KEY=$ANSWER_ESCAPED/" "$CFG_FILE"
                     else
                         printf '%s=%s\n' "$KEY" "$ANSWER_CFG" >> "$CFG_FILE"
