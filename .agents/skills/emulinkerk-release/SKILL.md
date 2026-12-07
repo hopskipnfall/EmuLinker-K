@@ -87,7 +87,10 @@ Use this workflow to build and distribute an unversioned development build for i
 ---
 
 ### P. Production Release Workflow (`prod`)
-Use this workflow to prepare a stable production version. Steps P1 to P7 have no effect on users; the release stays a draft. The beta workflow (B) can then be used to test the build before publishing (P8 onwards).
+Use this workflow to prepare a stable production version. The beta workflow (B) can be used to test the build before promoting it (P8 onwards).
+
+- **New minor version** (`X.Y.0`): steps P1 to P7 have no effect on users. The tag is new and the release stays a draft.
+- **Patch release** (`X.Y.Z`, Z > 0): the `X.Y` tag and its release are already live. `prod.txt` at `prod` points at both, so prod installs read the start scripts from the `X.Y` tag and the jar from the `X.Y` release. Do **not** move the `X.Y` tag or remove old assets before P11. Otherwise new installs get a start script that looks for a jar they never downloaded, or a 404 on the jar.
 
 1. **P1. Request the target version.** **MANDATORY**: ask the user for the full version string (e.g. `1.1.0`). Do not guess. The tag is its `major.minor` (`1.1`).
 2. **P2. Bump the version** to `<version>` in all three places (the `verify-version` CI check fails if they disagree):
@@ -113,7 +116,7 @@ Use this workflow to prepare a stable production version. Steps P1 to P7 have no
    git tag <major.minor> <bump commit>
    git push origin refs/tags/<major.minor>
    ```
-   For a patch release, move the existing tag instead (after confirmation): `git tag -f <major.minor> <bump commit>` and `git push origin refs/tags/<major.minor> --force`.
+   For a patch release, skip this step. The existing tag is moved together with `prod` in P11.
 6. **P6. Write release notes** covering everything since the last prod release (`git log prod..master`). Lead with a Quick Start (the `setup.sh` command for Linux/macOS, and "download the zip and run `start-server.bat`" for Windows), then notable changes, then fixes. Link `https://github.com/hopskipnfall/EmuLinker-K/compare/<previous tag>...<major.minor>`.
 7. **P7. Create the draft release** with both assets:
    ```bash
@@ -122,10 +125,16 @@ Use this workflow to prepare a stable production version. Steps P1 to P7 have no
      emulinker/build/libs/emulinker-k-<version>.jar \
      emulinker/build/distributions/emulinker-k-<version>.zip
    ```
-   For a patch release, update the existing release instead: `gh release edit <major.minor> --title "<version>"` and `gh release upload <major.minor> <jar> <zip> --clobber`, then delete the old version's assets.
+   For a patch release, skip this step. Keep the notes ready for P11.
 
    Draft releases have no public download URLs, so they cannot be used for beta testing. Use workflow B for that.
-8. **P8. Publish** the draft once the user approves (on GitHub, or `gh release edit <major.minor> --draft=false`).
+8. **P8. Publish** once the user approves.
+   - New minor version: publish the draft (on GitHub, or `gh release edit <major.minor> --draft=false`).
+   - Patch release: add the new assets to the live release **without removing the old ones**, and update its title and notes:
+     ```bash
+     gh release upload <major.minor> emulinker/build/libs/emulinker-k-<version>.jar emulinker/build/distributions/emulinker-k-<version>.zip
+     gh release edit <major.minor> --title "<version>" --notes-file <notes file>
+     ```
 9. **P9. Update the prod manifest** `release/prod.txt` through a pull request:
    ```properties
    tag=<major.minor>
@@ -140,6 +149,14 @@ Use this workflow to prepare a stable production version. Steps P1 to P7 have no
     git tag -f prod <merge commit>
     git push origin refs/tags/prod --force
     ```
+    For a patch release, move the `X.Y` tag to the bump commit **in the same push**, so `prod.txt` and the start scripts change together:
+    ```bash
+    git fetch origin --tags
+    git tag -f <major.minor> <bump commit>
+    git tag -f prod <merge commit>
+    git push --atomic --force origin refs/tags/<major.minor> refs/tags/prod
+    ```
+    Only after this push, delete the previous version's jar and zip from the release (`gh release delete-asset <major.minor> <old asset name>`).
 12. **P12. Point beta at the published release** if beta testers should stay on it: update `beta.txt` so its `downloadUrl` uses the published release (`releases/download/<major.minor>/...`), merge, and move the `beta` tag as in workflow B.
 
 ---
@@ -159,8 +176,13 @@ Use this workflow to let testers install a release candidate with `setup.sh --be
    downloadUrl=https://github.com/hopskipnfall/EmuLinker-K/releases/download/0.6.3/emulinker-k-<version>.jar
    releaseNotes=https://github.com/hopskipnfall/EmuLinker-K/releases/tag/<major.minor>
    ```
-   `tag=beta` makes testers get the scripts from the same commit as the manifest, so script changes merged since the last release reach them too. Whatever `tag=` names, its `start-server.sh` must launch `emulinker-k-<version>.jar`.
-3. **B3. Obtain explicit confirmation** to move the `beta` tag, then move it to the merge commit of B2 (it must contain the new `beta.txt`):
+   `tag=beta` makes testers get the scripts from the same commit as the manifest, so script changes merged since the last release reach them too. Whatever `tag=` names, its `start-server.sh` must launch `emulinker-k-<version>.jar`. That means the version bump (P3) must already be in the commit the `beta` tag will point at.
+3. **B3. Check, then move the `beta` tag.** Before moving it, confirm that the target commit has the new manifest and the matching start script:
+   ```bash
+   git show <merge commit>:release/beta.txt
+   git show <merge commit>:release/start-server.sh | grep '^JAR_FILE='   # must end in emulinker-k-<version>.jar
+   ```
+   Then obtain explicit confirmation and move the `beta` tag to the merge commit of B2:
    ```bash
    git fetch origin --tags
    git tag -f beta <merge commit>
@@ -170,7 +192,7 @@ Use this workflow to let testers install a release candidate with `setup.sh --be
    ```bash
    curl -fsSL https://raw.githubusercontent.com/hopskipnfall/EmuLinker-K/master/release/setup.sh | bash -s -- --beta
    ```
-   Until prod is promoted, `start-server.sh` will print "Update Available" (beta version vs prod version) and then start normally.
+   Beta installs remember the channel (`release-channel.txt`), so `start-server.sh` compares against `beta.txt` and reports "up to date" until a newer beta is published. Installs whose `start-server.sh` predates the channel file still compare against `prod.txt` and print "Update Available" until prod is promoted.
 
 ---
 
