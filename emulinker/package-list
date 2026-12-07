@@ -1485,13 +1485,11 @@ $dokka.location:org.emulinker.util/EmuLang/updateLanguage/#kotlin.String/Pointin
 $dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig.Companion///PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/-companion/index.html
 $dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig///PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/index.html
 $dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/EmuLinkerPropertiesConfig/#/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/-emu-linker-properties-config.html
-$dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getBoolean/#kotlin.String#kotlin.Boolean/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-boolean.html
-$dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getBoolean/#kotlin.String/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-boolean.html
+$dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getBoolean/#kotlin.String#kotlin.Boolean?/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-boolean.html
 $dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getInt/#kotlin.String#kotlin.Int/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-int.html
 $dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getInt/#kotlin.String/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-int.html
 $dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getInteger/#kotlin.String#kotlin.Int?/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-integer.html
 $dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getString/#kotlin.String#kotlin.String?/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-string.html
-$dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getString/#kotlin.String/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-string.html
 $dokka.location:org.emulinker.util/EmuLinkerPropertiesConfig/getStringArray/#kotlin.String/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-properties-config/get-string-array.html
 $dokka.location:org.emulinker.util/EmuLinkerXMLConfig///PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-x-m-l-config/index.html
 $dokka.location:org.emulinker.util/EmuLinkerXMLConfig/EmuLinkerXMLConfig/#/PointingToDeclaration/emulinker/org.emulinker.util/-emu-linker-x-m-l-config/-emu-linker-x-m-l-config.html
