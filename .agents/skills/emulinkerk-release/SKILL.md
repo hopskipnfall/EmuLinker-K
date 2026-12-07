@@ -36,7 +36,9 @@ Users always run `setup.sh` from `master`, but it reads everything else from oth
 
 - The `conf/` files are only downloaded on a fresh install. Upgrades keep the user's config.
 - The jar is saved as `lib/emulinker-k-<version>.jar`, using `version=` from the manifest. The `start-server.sh` fetched from `tag=` must launch that exact file name, so `tag=` must point at a commit whose start scripts carry the same version.
-- On every start, `start-server.sh` compares its jar version with `version=` in `prod.txt` at the `prod` tag and prints "Update Available" if they differ. This is expected on beta installs until prod is promoted.
+- `setup.sh` records the channel in `release-channel.txt` in the install directory: `beta` only when `--beta` was passed (the `prod` and `beta` tags often point at the same commit, so the flag is the only way to tell), `prod` otherwise.
+- On every start, `start-server.sh` reads `release-channel.txt` and compares its jar version with `version=` in `beta.txt` at the `beta` tag (beta installs) or `prod.txt` at the `prod` tag (everything else), and prints "Update Available" with the matching `setup.sh` command if they differ. Keep `beta.txt` at or ahead of prod, or beta installs stop seeing prod updates.
+- A changed `start-server.sh` only reaches users through the ref named by the manifest's `tag=`. If beta testers need new scripts, set `tag=beta` and move the `beta` tag past the change.
 - Changing a manifest on `master` has **no effect** until the corresponding tag (`prod` or `beta`) is moved to a commit that contains the change.
 
 ---
