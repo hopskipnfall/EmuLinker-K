@@ -164,11 +164,16 @@ class EmuLinkerPropertiesConfigTest :
         config.getInt("c") shouldBe 7
         config.getBoolean("b").shouldBeTrue()
         config.getBoolean("b", false).shouldBeTrue()
+        config.getBoolean("b", null).shouldBeTrue()
         config.getBoolean("f").shouldBeFalse()
         config.getBoolean("f", true).shouldBeFalse()
+        config.getBoolean("f", null).shouldBeFalse()
         config.getInt("missing", 42) shouldBe 42
         config.getInteger("missing", null).shouldBeNull()
         config.getBoolean("missing", true).shouldBeTrue()
+        config.getBoolean("missing", null).shouldBeNull()
+        val boxedDefault: Boolean? = true
+        config.getBoolean("missing", boxedDefault).shouldBeTrue()
         config.getString("d") shouldBe "Tokyo, Japan"
         config.getStringArray("c").toList().shouldContainExactly("7", "8")
         config.getStringArray("e").shouldBeEmpty()
@@ -207,9 +212,13 @@ class EmuLinkerPropertiesConfigTest :
           "'bad.bool'"
         shouldThrow<ConversionException> { config.getBoolean("bad.bool", false) }
           .message shouldContain "'bad.bool'"
+        shouldThrow<ConversionException> { config.getBoolean("bad.bool", null) }
+          .message shouldContain "'bad.bool'"
         shouldThrow<ConversionException> { config.getBoolean("blank.bool") }.message shouldContain
           "'blank.bool'"
         shouldThrow<ConversionException> { config.getBoolean("blank.bool", false) }
+          .message shouldContain "'blank.bool'"
+        shouldThrow<ConversionException> { config.getBoolean("blank.bool", null) }
           .message shouldContain "'blank.bool'"
       }
     }

@@ -13,13 +13,16 @@ import org.emulinker.config.RuntimeFlags
 import org.emulinker.kaillera.controller.CombinedKailleraController
 import org.emulinker.kaillera.controller.v086.action.ActionModule
 import org.emulinker.kaillera.model.KailleraServer
+import org.emulinker.util.EmuLang
 import org.emulinker.util.EmuLinkerPropertiesConfig
+import org.emulinker.util.ProtocolCharset
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
+import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
 private fun resolveFlags(cfg: String): RuntimeFlags {
-  val koin = startKoin {
+  val app = koinApplication {
     allowOverride(true)
     modules(
       koinModule,
@@ -34,14 +37,26 @@ private fun resolveFlags(cfg: String): RuntimeFlags {
       },
     )
   }
-    .koin
-  return koin.get()
+  return try {
+    app.koin.get()
+  } finally {
+    app.close()
+  }
 }
 
 /** Guards against wiring mistakes: every production dependency must be resolvable from Koin. */
 class KoinModuleTest :
   FunSpec({
-    afterEach { stopKoin() }
+    val windows1252 = Charset.forName("Windows-1252")
+    var previousCharset: Charset? = null
+
+    beforeEach { previousCharset = runCatching { ProtocolCharset.value }.getOrNull() }
+
+    afterEach {
+      stopKoin()
+      ProtocolCharset.overrideForTesting(previousCharset ?: windows1252)
+      EmuLang.updateLanguage("en")
+    }
 
     test("productionGraphResolves") {
       val koin = startKoin { modules(koinModule, ActionModule) }.koin
@@ -57,14 +72,12 @@ class KoinModuleTest :
         touchKaillera.shouldBeTrue()
         touchEmulinker.shouldBeTrue()
       }
-      stopKoin()
 
       val blank = resolveFlags("masterList.touchKaillera=\nmasterList.touchEmulinker=\n")
       assertSoftly(blank) {
         touchKaillera.shouldBeFalse()
         touchEmulinker.shouldBeFalse()
       }
-      stopKoin()
 
       val explicitFalse =
         resolveFlags("masterList.touchKaillera=false\nmasterList.touchEmulinker=false,\n")
@@ -75,25 +88,15 @@ class KoinModuleTest :
     }
 
     test("charset strips trailing commas and falls back to Windows-1252 on blank or invalid") {
-      val windows1252 = Charset.forName("Windows-1252")
-
-      resolveFlags("emulinker.charset=Shift_JIS,").charset shouldBe Charset.forName("Shift_JIS")
-      stopKoin()
-
-      resolveFlags("emulinker.charset=Windows-1252,").charset shouldBe windows1252
-      stopKoin()
-
-      resolveFlags("emulinker.charset=").charset shouldBe windows1252
-      stopKoin()
-
-      resolveFlags("emulinker.charset=,").charset shouldBe windows1252
-      stopKoin()
-
-      // UnsupportedCharsetException
-      resolveFlags("emulinker.charset=NotARealCharset").charset shouldBe windows1252
-      stopKoin()
-
-      // IllegalCharsetNameException
-      resolveFlags("emulinker.charset=bad charset!").charset shouldBe windows1252
+      assertSoftly {
+        resolveFlags("emulinker.charset=Shift_JIS,").charset shouldBe Charset.forName("Shift_JIS")
+        resolveFlags("emulinker.charset=Windows-1252,").charset shouldBe windows1252
+        resolveFlags("emulinker.charset=").charset shouldBe windows1252
+        resolveFlags("emulinker.charset=,").charset shouldBe windows1252
+        // UnsupportedCharsetException
+        resolveFlags("emulinker.charset=NotARealCharset").charset shouldBe windows1252
+        // IllegalCharsetNameException
+        resolveFlags("emulinker.charset=bad charset!").charset shouldBe windows1252
+      }
     }
   })

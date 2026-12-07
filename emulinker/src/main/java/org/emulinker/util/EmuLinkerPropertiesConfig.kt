@@ -54,13 +54,11 @@ open class EmuLinkerPropertiesConfig : PropertiesConfiguration() {
     }
   }
 
-  override fun getBoolean(key: String): Boolean = parseBoolean(key) ?: throw missing(key)
-
-  override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
-    parseBoolean(key) ?: defaultValue
-
-  private fun parseBoolean(key: String): Boolean? {
-    val value = firstElement(key) ?: return null
+  // AbstractConfiguration.getBoolean(key) and getBoolean(key, boolean) both delegate to the boxed
+  // overload, so overriding only this form covers all three (and avoids a Kotlin JVM-signature
+  // clash with the primitive overload).
+  override fun getBoolean(key: String, defaultValue: Boolean?): Boolean? {
+    val value = firstElement(key) ?: return defaultValue
     return try {
       PropertyConverter.toBoolean(value)
     } catch (e: ConversionException) {
