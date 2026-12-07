@@ -22,10 +22,6 @@ abstract class ProtocolBaseTest(body: FunSpec.() -> Unit = {}) :
   companion object {
     private val SHIFT_JIS: Charset = Charset.forName("Shift_JIS")
 
-    init {
-      ProtocolCharset.overrideForTesting(SHIFT_JIS)
-    }
-
     protected const val MESSAGE_NUMBER = 42
   }
 }
