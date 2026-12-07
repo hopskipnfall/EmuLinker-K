@@ -8,6 +8,17 @@ import org.emulinker.kaillera.controller.messaging.MessageFormatException
 import org.emulinker.util.ProtocolCharset
 
 /**
+ * Indicates that a datagram matched a known [ConnectMessage] prefix (`HELLO`, `HELLOD00D`, `PING`,
+ * `PONG`, `TOO`) but failed format validation.
+ *
+ * Distinct from a plain [MessageFormatException] ("Unrecognized connect message"), which tells
+ * [org.emulinker.kaillera.controller.CombinedKailleraController] to treat the datagram as a V086
+ * message bundle instead.
+ */
+class MalformedConnectMessageException(message: String, cause: Throwable? = null) :
+  MessageFormatException(message, cause)
+
+/**
  * Abstract class representing a message for connecting to the server.
  *
  * The connection handshake goes as follows:
@@ -25,6 +36,7 @@ sealed class ConnectMessage : ByteBufferMessage {
   companion object {
 
     fun parse(buffer: ByteBuf): Result<ConnectMessage> {
+      buffer.markReaderIndex()
       val messageStr =
         buffer.readCharSequence(buffer.readableBytes(), ProtocolCharset.value).toString()
 
@@ -34,7 +46,7 @@ sealed class ConnectMessage : ByteBufferMessage {
         // Anything starting with a known prefix but otherwise malformed (wrong length, missing
         // terminator, ...). Datagrams come from untrusted senders, so never let this propagate.
         buffer.resetReaderIndex()
-        return failure(MessageFormatException("Malformed connect message", e))
+        return failure(MalformedConnectMessageException("Malformed connect message", e))
       }
     }
 
