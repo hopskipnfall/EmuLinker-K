@@ -1,4 +1,4 @@
-tag=1.1
+tag=beta
 version=1.1.0
 downloadUrl=https://github.com/hopskipnfall/EmuLinker-K/releases/download/0.6.3/emulinker-k-1.1.0.jar
 releaseNotes=https://github.com/hopskipnfall/EmuLinker-K/releases/tag/1.1
