@@ -22,7 +22,7 @@ If you are modifying the server logic, start with these key components:
 
 To ensure a safe and organized contribution workflow:
 
-1. **Branch Protection**: **Never** commit directly to the `master` branch under any circumstances, unless you are explicitly ordered to by the user. Always create a feature branch off `master` for development.
+1. **Branch Protection**: **Never** commit directly to the `master` branch under any circumstances, unless you are explicitly ordered to by the user. Always create a feature branch off `master` for development. The one standing exception is the version bump commit of a production release, which may be pushed directly to `master` (see the `emulinkerk-release` skill).
 2. **GitHub CLI Mutation Restrictions**: Do not perform mutate actions using the GitHub CLI (such as `gh pr create`, `gh pr merge`, `gh pr close`, or `gh release create`) without explicit permission from the user.
 3. **Check before Build**: Ensure formatting is clean (`./gradlew spotlessCheck`) and all unit tests pass (`./gradlew test`) before requesting review on your changes.
 
