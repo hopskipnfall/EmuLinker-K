@@ -2,6 +2,7 @@ package org.emulinker.kaillera.pico
 
 import io.kotest.assertions.assertSoftly
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.datatest.withTests
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -65,25 +66,37 @@ class KoinModuleTest :
       koin.get<CombinedKailleraController>().shouldNotBeNull()
     }
 
-    test("touchKaillera and touchEmulinker accept trailing commas and default blank to false") {
-      val withTrailingCommas =
-        resolveFlags("masterList.touchKaillera=true,\nmasterList.touchEmulinker=true,\n")
-      assertSoftly(withTrailingCommas) {
-        touchKaillera.shouldBeTrue()
-        touchEmulinker.shouldBeTrue()
+    context("touchKaillera and touchEmulinker boolean flag parsing") {
+      withTests(
+        nameFn = { "parses '$it' as true" },
+        listOf("true", "TRUE", "true,", "yes", "on"),
+      ) { value ->
+        val flags =
+          resolveFlags("masterList.touchKaillera=$value\nmasterList.touchEmulinker=$value\n")
+        assertSoftly(flags) {
+          touchKaillera.shouldBeTrue()
+          touchEmulinker.shouldBeTrue()
+        }
       }
 
-      val blank = resolveFlags("masterList.touchKaillera=\nmasterList.touchEmulinker=\n")
-      assertSoftly(blank) {
-        touchKaillera.shouldBeFalse()
-        touchEmulinker.shouldBeFalse()
+      withTests(
+        nameFn = { "parses '$it' as false" },
+        listOf("false", "false,", "no", "off", "", ",", "notABool"),
+      ) { value ->
+        val flags =
+          resolveFlags("masterList.touchKaillera=$value\nmasterList.touchEmulinker=$value\n")
+        assertSoftly(flags) {
+          touchKaillera.shouldBeFalse()
+          touchEmulinker.shouldBeFalse()
+        }
       }
 
-      val explicitFalse =
-        resolveFlags("masterList.touchKaillera=false\nmasterList.touchEmulinker=false,\n")
-      assertSoftly(explicitFalse) {
-        touchKaillera.shouldBeFalse()
-        touchEmulinker.shouldBeFalse()
+      test("defaults to false when keys are missing") {
+        val flags = resolveFlags("")
+        assertSoftly(flags) {
+          touchKaillera.shouldBeFalse()
+          touchEmulinker.shouldBeFalse()
+        }
       }
     }
 

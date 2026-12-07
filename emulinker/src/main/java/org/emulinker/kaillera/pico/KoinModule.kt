@@ -17,6 +17,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.Json
 import org.apache.commons.configuration.Configuration
+import org.apache.commons.configuration.ConversionException
 import org.emulinker.config.RuntimeFlags
 import org.emulinker.kaillera.access.AccessManager
 import org.emulinker.kaillera.access.AccessManager2
@@ -51,6 +52,17 @@ import org.koin.dsl.bind
 import org.koin.dsl.module
 
 private val logger = FluentLogger.forEnclosingClass()
+
+/**
+ * Reads a boolean config flag, returning `false` when the key is missing, blank (as shipped in
+ * `release/emulinker.cfg`), or otherwise unparseable.
+ */
+private fun Configuration.getBooleanOrFalse(key: String): Boolean =
+  try {
+    getBoolean(key, false)
+  } catch (_: ConversionException) {
+    false
+  }
 
 val koinModule = module {
   singleOf(::AccessManager2).bind<AccessManager>()
@@ -160,18 +172,8 @@ val koinModule = module {
           serverWebsite = config.getString("masterList.serverWebsite", ""),
           switchStatusBytesForBuggyClient =
             config.getBoolean("server.switchStatusBytesForBuggyClient", false),
-          touchEmulinker =
-            config
-              .getString("masterList.touchEmulinker", "")
-              .substringBefore(',')
-              .trim()
-              .toBooleanStrictOrNull() ?: false,
-          touchKaillera =
-            config
-              .getString("masterList.touchKaillera", "")
-              .substringBefore(',')
-              .trim()
-              .toBooleanStrictOrNull() ?: false,
+          touchEmulinker = config.getBooleanOrFalse("masterList.touchEmulinker"),
+          touchKaillera = config.getBooleanOrFalse("masterList.touchKaillera"),
           twitterBroadcastDelay = config.getInt("twitter.broadcastDelaySeconds", 15).seconds,
           twitterDeletePostOnClose = config.getBoolean("twitter.deletePostOnClose", false),
           twitterEnabled = config.getBoolean("twitter.enabled", false),

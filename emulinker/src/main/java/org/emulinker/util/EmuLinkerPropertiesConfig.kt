@@ -12,6 +12,9 @@ import org.apache.commons.configuration.PropertyConverter
  * turned off and done only where a list is requested ([getStringArray]), with the same rules as
  * before: elements are separated by commas, whitespace around them is trimmed, and `\,` is a
  * literal comma.
+ *
+ * Only the `Int` and `Boolean` getters preserve trailing-comma tolerance; no production code
+ * currently calls `getLong`, `getDouble`, or `getList`.
  */
 open class EmuLinkerPropertiesConfig : PropertiesConfiguration() {
   init {
