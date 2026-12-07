@@ -117,7 +117,7 @@ Use this workflow to prepare a stable production version. The beta workflow (B) 
    git push origin refs/tags/<major.minor>
    ```
    For a patch release, skip this step. The existing tag is moved together with `prod` in P11.
-6. **P6. Write release notes** covering everything since the last prod release (`git log prod..master`). Lead with a Quick Start (the `setup.sh` command for Linux/macOS, and "download the zip and run `start-server.bat`" for Windows), then notable changes, then fixes. Link `https://github.com/hopskipnfall/EmuLinker-K/compare/<previous tag>...<major.minor>`.
+6. **P6. Write release notes** covering everything since the last prod release (`git log prod..master`). Lead with a Quick Start (the `setup.sh` command for Linux/macOS, and "download the zip and run `start-server.bat`" for Windows), then notable changes, then fixes. Link `https://github.com/hopskipnfall/EmuLinker-K/compare/<previous tag>...<major.minor>` for a new minor version. For a patch release the `X.Y` tag hasn't moved yet, so compare the previous release commit with the bump commit (`compare/<old X.Y commit>...<bump commit>`).
 7. **P7. Create the draft release** with both assets:
    ```bash
    gh release create <major.minor> --draft --verify-tag --title "<version>" \
@@ -130,10 +130,9 @@ Use this workflow to prepare a stable production version. The beta workflow (B) 
    Draft releases have no public download URLs, so they cannot be used for beta testing. Use workflow B for that.
 8. **P8. Publish** once the user approves.
    - New minor version: publish the draft (on GitHub, or `gh release edit <major.minor> --draft=false`).
-   - Patch release: add the new assets to the live release **without removing the old ones**, and update its title and notes:
+   - Patch release: add the new assets to the live release **without removing the old ones**. Leave the title and notes alone until P11, since `setup.sh` still installs the previous version until then:
      ```bash
      gh release upload <major.minor> emulinker/build/libs/emulinker-k-<version>.jar emulinker/build/distributions/emulinker-k-<version>.zip
-     gh release edit <major.minor> --title "<version>" --notes-file <notes file>
      ```
 9. **P9. Update the prod manifest** `release/prod.txt` through a pull request:
    ```properties
@@ -156,7 +155,9 @@ Use this workflow to prepare a stable production version. The beta workflow (B) 
     git tag -f prod <merge commit>
     git push --atomic --force origin refs/tags/<major.minor> refs/tags/prod
     ```
-    Only after this push, delete the previous version's jar and zip from the release (`gh release delete-asset <major.minor> <old asset name>`).
+    Then retitle the release and update its notes (`gh release edit <major.minor> --title "<version>" --notes-file <notes file>`).
+
+    raw.githubusercontent.com caches files per ref for a few minutes, so for a short while `setup.sh` may still be served the old `prod.txt`. Wait about 10 minutes after the push, then delete the previous version's jar and zip from the release (`gh release delete-asset <major.minor> <old asset name> --yes`).
 12. **P12. Point beta at the published release** if beta testers should stay on it: update `beta.txt` so its `downloadUrl` uses the published release (`releases/download/<major.minor>/...`), merge, and move the `beta` tag as in workflow B.
 
 ---
