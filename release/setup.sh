@@ -270,6 +270,21 @@ fi
 chmod +x "$INSTALL_DIR/start-server.sh"
 chmod +x "$INSTALL_DIR/stop-server.sh"
 
+# Remember the release channel so start-server.sh checks the same channel for updates. Only an
+# explicit --beta selects beta; any other run (including --tag) switches the install back to prod.
+# The prod and beta tags often point at the same commit, so the flag is the only way to tell.
+PREVIOUS_CHANNEL=""
+if [ -f "$INSTALL_DIR/release-channel.txt" ]; then
+    PREVIOUS_CHANNEL=$(head -n 1 "$INSTALL_DIR/release-channel.txt" | tr -d '[:space:]')
+fi
+echo "$RELEASE_CHANNEL" > "$INSTALL_DIR/release-channel.txt"
+if [ "$PREVIOUS_CHANNEL" == "beta" ] && [ "$RELEASE_CHANNEL" != "beta" ]; then
+    echo "📌 Switched this server from the beta channel back to the stable channel."
+elif [ "$RELEASE_CHANNEL" == "beta" ]; then
+    echo "📌 Release channel: beta. start-server.sh will check for new beta versions."
+    echo "   Run setup.sh again without --beta to switch back to the stable channel."
+fi
+
 # --- Configuration ---
 
 echo -e "\n⚙️  \033[1mConfiguration Setup\033[0m"
