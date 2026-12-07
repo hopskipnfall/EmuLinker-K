@@ -154,12 +154,12 @@ Use this workflow to let testers install a release candidate with `setup.sh --be
    Verify that `https://github.com/hopskipnfall/EmuLinker-K/releases/download/0.6.3/emulinker-k-<version>.jar` downloads the same file. Remove the asset once the prod release is published and beta points at it (P12).
 2. **B2. Update the beta manifest** `release/beta.txt` through a pull request:
    ```properties
-   tag=<major.minor>
+   tag=beta
    version=<version>
    downloadUrl=https://github.com/hopskipnfall/EmuLinker-K/releases/download/0.6.3/emulinker-k-<version>.jar
    releaseNotes=https://github.com/hopskipnfall/EmuLinker-K/releases/tag/<major.minor>
    ```
-   `tag=` must name a ref whose `start-server.sh` launches `emulinker-k-<version>.jar` (the tag from P5, or `beta` itself once it is moved).
+   `tag=beta` makes testers get the scripts from the same commit as the manifest, so script changes merged since the last release reach them too. Whatever `tag=` names, its `start-server.sh` must launch `emulinker-k-<version>.jar`.
 3. **B3. Obtain explicit confirmation** to move the `beta` tag, then move it to the merge commit of B2 (it must contain the new `beta.txt`):
    ```bash
    git fetch origin --tags
