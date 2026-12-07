@@ -69,12 +69,25 @@ fi
 
 # 3.b UPDATE CHECK
 if [ -z "$JAR_OVERRIDE" ]; then
-    echo "🔍 Checking for updates..."
-    PROD_TXT=$(curl -fsSL --max-time 3 "https://raw.githubusercontent.com/hopskipnfall/EmuLinker-K/prod/release/prod.txt" || true)
+    # setup.sh records whether this install was set up with --beta. Without the file, use prod.
+    RELEASE_CHANNEL="prod"
+    if [ -f "release-channel.txt" ] && [ "$(head -n 1 release-channel.txt | tr -d '[:space:]')" == "beta" ]; then
+        RELEASE_CHANNEL="beta"
+    fi
+    if [ "$RELEASE_CHANNEL" == "beta" ]; then
+        echo "🔍 Checking for updates (beta channel)..."
+        RELEASE_INFO_URL="https://raw.githubusercontent.com/hopskipnfall/EmuLinker-K/beta/release/beta.txt"
+        SETUP_ARGS=" -s -- --beta"
+    else
+        echo "🔍 Checking for updates..."
+        RELEASE_INFO_URL="https://raw.githubusercontent.com/hopskipnfall/EmuLinker-K/prod/release/prod.txt"
+        SETUP_ARGS=""
+    fi
+    RELEASE_TXT=$(curl -fsSL --max-time 3 "$RELEASE_INFO_URL" || true)
 
-    if [ -n "$PROD_TXT" ]; then
-        LATEST_VERSION=$(echo "$PROD_TXT" | grep "^version=" | cut -d'=' -f2)
-        RELEASE_NOTES=$(echo "$PROD_TXT" | grep "^releaseNotes=" | cut -d'=' -f2)
+    if [ -n "$RELEASE_TXT" ]; then
+        LATEST_VERSION=$(echo "$RELEASE_TXT" | grep "^version=" | cut -d'=' -f2)
+        RELEASE_NOTES=$(echo "$RELEASE_TXT" | grep "^releaseNotes=" | cut -d'=' -f2)
 
         # Extract local version from JAR filename
         # Assumes JAR_FILE format: .../emulinker-k-VERSION.jar
@@ -84,12 +97,12 @@ if [ -z "$JAR_OVERRIDE" ]; then
             if [ "$LATEST_VERSION" != "$LOCAL_VERSION" ]; then
                 echo -e "\n⚠️  \033[1;33mUpdate Available!\033[0m"
                 echo "   Current: $LOCAL_VERSION"
-                echo "   Latest:  $LATEST_VERSION"
+                echo "   Latest:  $LATEST_VERSION ($RELEASE_CHANNEL)"
                 if [ -n "$RELEASE_NOTES" ]; then
                     echo "   Release Notes: $RELEASE_NOTES"
                 fi
                 echo "   To upgrade, run:"
-                echo -e "   \033[1mcurl -fsSL https://raw.githubusercontent.com/hopskipnfall/EmuLinker-K/master/release/setup.sh | bash\033[0m\n"
+                echo -e "   \033[1mcurl -fsSL https://raw.githubusercontent.com/hopskipnfall/EmuLinker-K/master/release/setup.sh | bash$SETUP_ARGS\033[0m\n"
                 echo "   Starting server with current version in 5 seconds..."
                 sleep 5
             else
