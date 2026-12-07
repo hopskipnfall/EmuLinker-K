@@ -36,6 +36,7 @@ sealed class ConnectMessage : ByteBufferMessage {
   companion object {
 
     fun parse(buffer: ByteBuf): Result<ConnectMessage> {
+      buffer.markReaderIndex()
       val messageStr =
         buffer.readCharSequence(buffer.readableBytes(), ProtocolCharset.value).toString()
 

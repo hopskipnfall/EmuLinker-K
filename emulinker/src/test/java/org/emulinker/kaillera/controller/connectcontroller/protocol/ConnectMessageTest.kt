@@ -62,6 +62,38 @@ class ConnectMessageTest :
         byteBuf.readableBytes() shouldBe text.length
       }
     }
+
+    context("preserves a non-zero initial readerIndex on failure") {
+      test("unrecognized buffer restores exact readerIndex") {
+        val byteBuf = Unpooled.buffer(64)
+        byteBuf.writeBytes(byteArrayOf(0x7F, 0x7E, 0x7D))
+        byteBuf.writeBytes(byteArrayOf(0x01, 0x00, 0x00, 0x00, 0x05, 0x00))
+        byteBuf.skipBytes(3)
+        byteBuf.readerIndex() shouldBe 3
+
+        val result = ConnectMessage.parse(byteBuf)
+
+        val error = result.shouldBeFailure()
+        error.shouldBeInstanceOf<MessageFormatException>()
+        error.shouldNotBeInstanceOf<MalformedConnectMessageException>()
+        byteBuf.readerIndex() shouldBe 3
+        byteBuf.readableBytes() shouldBe 6
+      }
+
+      test("malformed connect-prefixed buffer restores exact readerIndex") {
+        val byteBuf = Unpooled.buffer(64)
+        byteBuf.writeBytes(byteArrayOf(0x7F, 0x7E, 0x7D, 0x7C))
+        byteBuf.writeBytes("HELLO0.83".toByteArray(Charsets.ISO_8859_1))
+        byteBuf.skipBytes(4)
+        byteBuf.readerIndex() shouldBe 4
+
+        val result = ConnectMessage.parse(byteBuf)
+
+        result.shouldBeFailure<MalformedConnectMessageException>()
+        byteBuf.readerIndex() shouldBe 4
+        byteBuf.readableBytes() shouldBe "HELLO0.83".length
+      }
+    }
   }) {
 
   private companion object {

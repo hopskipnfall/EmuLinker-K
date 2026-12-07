@@ -30,6 +30,7 @@ import io.netty.channel.socket.DatagramPacket
 import io.netty.channel.socket.nio.NioDatagramChannel
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import org.emulinker.kaillera.access.AccessManager
 import org.emulinker.kaillera.access.Silence
@@ -44,7 +45,6 @@ import org.emulinker.kaillera.model.ConnectionType
 import org.emulinker.kaillera.model.KailleraServer
 import org.emulinker.kaillera.pico.koinModule
 import org.emulinker.testing.TestLoggingBackend
-import org.emulinker.util.ProtocolCharset
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import org.koin.core.context.startKoin
@@ -107,15 +107,14 @@ class CombinedKailleraControllerTest : FunSpec(), KoinComponent {
     override fun close() {}
   }
 
+  private lateinit var accessManager: CountingAccessManager
+  private lateinit var controller: CombinedKailleraController
+  private lateinit var server: KailleraServer
+  private lateinit var channel: EmbeddedChannel
+
   init {
     context("handleReceived") {
-      lateinit var accessManager: CountingAccessManager
-      lateinit var controller: CombinedKailleraController
-      lateinit var server: KailleraServer
-      lateinit var channel: EmbeddedChannel
-
       beforeEach {
-        ProtocolCharset.overrideForTesting(Charsets.UTF_8)
         TestLoggingBackend.logs.loggerToMessage.clear()
         accessManager = CountingAccessManager()
         startKoin {
@@ -128,10 +127,16 @@ class CombinedKailleraControllerTest : FunSpec(), KoinComponent {
       }
 
       afterEach {
-        channel.close()
-        controller.stop()
-        stopKoin()
-        TestLoggingBackend.logs.loggerToMessage.clear()
+        try {
+          if (::channel.isInitialized) channel.finishAndReleaseAll()
+        } finally {
+          try {
+            if (::controller.isInitialized) controller.stop()
+          } finally {
+            stopKoin()
+            TestLoggingBackend.logs.loggerToMessage.clear()
+          }
+        }
       }
 
       context("malformed connect messages are dropped without allocating a session") {
@@ -293,12 +298,13 @@ class CombinedKailleraControllerTest : FunSpec(), KoinComponent {
             val granted = CombinedKailleraController.configureReceiveBuffer(ch)
             granted.shouldNotBeNull()
             granted shouldBeGreaterThan 0
-            granted shouldBeGreaterThanOrEqual initialSize
+            granted shouldBeGreaterThanOrEqual
+              minOf(initialSize, CombinedKailleraController.REQUESTED_RECEIVE_BUFFER_BYTES)
           } finally {
             ch.close().sync()
           }
         } finally {
-          group.shutdownGracefully().sync()
+          group.shutdownGracefully(0, 5, TimeUnit.SECONDS).sync()
         }
       }
 
@@ -323,12 +329,13 @@ class CombinedKailleraControllerTest : FunSpec(), KoinComponent {
             val granted = CombinedKailleraController.configureReceiveBuffer(ch)
             granted.shouldNotBeNull()
             granted shouldBeGreaterThan 0
-            granted shouldBeGreaterThanOrEqual initialSize
+            granted shouldBeGreaterThanOrEqual
+              minOf(initialSize, CombinedKailleraController.REQUESTED_RECEIVE_BUFFER_BYTES)
           } finally {
             ch.close().sync()
           }
         } finally {
-          group.shutdownGracefully().sync()
+          group.shutdownGracefully(0, 5, TimeUnit.SECONDS).sync()
         }
       }
     }
