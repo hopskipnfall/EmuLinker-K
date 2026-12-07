@@ -336,8 +336,10 @@ class CombinedKailleraController(
       channel: Channel,
       requestedBytes: Int = REQUESTED_RECEIVE_BUFFER_BYTES,
     ): Int? {
+      var setSucceeded = true
       try {
         if (!channel.config().setOption(ChannelOption.SO_RCVBUF, requestedBytes)) {
+          setSucceeded = false
           logger
             .atWarning()
             .log(
@@ -346,6 +348,7 @@ class CombinedKailleraController(
             )
         }
       } catch (e: Exception) {
+        setSucceeded = false
         logger
           .atWarning()
           .withCause(e)
@@ -368,7 +371,7 @@ class CombinedKailleraController(
       }
 
       logger.atInfo().log("UDP receive buffer: %d bytes", grantedReceiveBuffer)
-      if (grantedReceiveBuffer < requestedBytes) {
+      if (setSucceeded && grantedReceiveBuffer < requestedBytes) {
         logger
           .atWarning()
           .log(

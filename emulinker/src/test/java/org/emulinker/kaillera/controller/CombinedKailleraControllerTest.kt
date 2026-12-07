@@ -213,7 +213,9 @@ class CombinedKailleraControllerTest : FunSpec(), KoinComponent {
       beforeEach { TestLoggingBackend.logs.loggerToMessage.clear() }
       afterEach { TestLoggingBackend.logs.loggerToMessage.clear() }
 
-      test("catches ChannelException from setOption, logs warning, and still queries buffer") {
+      test(
+        "catches ChannelException from setOption, logs single warning, and still queries buffer"
+      ) {
         val config = mock<ChannelConfig>()
         val channel = mock<Channel>()
         whenever(channel.config()).thenReturn(config)
@@ -233,12 +235,10 @@ class CombinedKailleraControllerTest : FunSpec(), KoinComponent {
         TestLoggingBackend.logs.shouldHaveLoggedMatching(
           Regex("Could not raise UDP receive buffer to \\d+ bytes; keeping OS default\\.")
         )
-        TestLoggingBackend.logs.shouldHaveLoggedMatching(
-          Regex("The OS only granted a \\d+ byte UDP receive buffer.*")
-        )
+        TestLoggingBackend.logs.loggerToMessage.shouldBeEmpty()
       }
 
-      test("handles setOption returning false without throwing") {
+      test("handles setOption returning false, logs single warning, and still queries buffer") {
         val config = mock<ChannelConfig>()
         val channel = mock<Channel>()
         whenever(channel.config()).thenReturn(config)
@@ -249,14 +249,59 @@ class CombinedKailleraControllerTest : FunSpec(), KoinComponent {
             )
           )
           .thenReturn(false)
+        whenever(config.getOption(ChannelOption.SO_RCVBUF)).thenReturn(2 * 1024 * 1024)
+
+        val granted = CombinedKailleraController.configureReceiveBuffer(channel)
+
+        granted shouldBe 2 * 1024 * 1024
+        verify(config).getOption(ChannelOption.SO_RCVBUF)
+        TestLoggingBackend.logs.shouldHaveLoggedMatching(
+          Regex("Could not raise UDP receive buffer to \\d+ bytes; keeping OS default\\.")
+        )
+        TestLoggingBackend.logs.loggerToMessage.shouldBeEmpty()
+      }
+
+      test("logs warning when OS silently clamps granted buffer below requested size") {
+        val config = mock<ChannelConfig>()
+        val channel = mock<Channel>()
+        whenever(channel.config()).thenReturn(config)
+        whenever(
+            config.setOption(
+              ChannelOption.SO_RCVBUF,
+              CombinedKailleraController.REQUESTED_RECEIVE_BUFFER_BYTES,
+            )
+          )
+          .thenReturn(true)
+        whenever(config.getOption(ChannelOption.SO_RCVBUF)).thenReturn(2 * 1024 * 1024)
+
+        val granted = CombinedKailleraController.configureReceiveBuffer(channel)
+
+        granted shouldBe 2 * 1024 * 1024
+        TestLoggingBackend.logs.shouldHaveLoggedMatching(
+          Regex(
+            "The OS only granted a \\d+ byte UDP receive buffer \\(asked for \\d+\\)\\..*net\\.core\\.rmem_max=\\d+.*"
+          )
+        )
+        TestLoggingBackend.logs.loggerToMessage.shouldBeEmpty()
+      }
+
+      test("returns null when getOption returns null") {
+        val config = mock<ChannelConfig>()
+        val channel = mock<Channel>()
+        whenever(channel.config()).thenReturn(config)
+        whenever(
+            config.setOption(
+              ChannelOption.SO_RCVBUF,
+              CombinedKailleraController.REQUESTED_RECEIVE_BUFFER_BYTES,
+            )
+          )
+          .thenReturn(true)
         whenever(config.getOption(ChannelOption.SO_RCVBUF)).thenReturn(null)
 
         val granted = CombinedKailleraController.configureReceiveBuffer(channel)
 
         granted.shouldBeNull()
-        TestLoggingBackend.logs.shouldHaveLoggedMatching(
-          Regex("Could not raise UDP receive buffer to \\d+ bytes; keeping OS default\\.")
-        )
+        TestLoggingBackend.logs.loggerToMessage.shouldBeEmpty()
       }
 
       test("returns granted buffer with no warnings when OS grants requested size") {
