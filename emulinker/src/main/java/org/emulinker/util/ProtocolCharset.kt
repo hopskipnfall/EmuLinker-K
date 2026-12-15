@@ -3,28 +3,56 @@ package org.emulinker.util
 import java.nio.charset.Charset
 
 /**
- * The character set used to encode and decode every string on the wire (user names, chat, game
- * names, ...).
+ * The character set used to encode and decode strings on the wire (user names, chat, game names,
+ * ...).
  *
- * This is process-wide configuration: it is set once at startup from `emulinker.charset` and never
- * changes while the server runs. It is held here, instead of being injected, because wire messages
- * and their serializers are plain objects created far from the dependency graph. Everything that
- * needs the charset reads [value]; nothing else should store its own copy.
+ * The server-wide default is set once at startup from `emulinker.charset`. Clients known to speak
+ * UTF-8 (such as RMG-K) can be scoped per-packet via [withCharset] so a single server can talk
+ * UTF-8 to modern clients and the configured legacy codepage to older Win32 clients at the same
+ * time. Everything that needs the active charset reads [value]; nothing else should store its own
+ * copy.
  */
 object ProtocolCharset {
-  @Volatile private var charset: Charset? = null
+  private val UTF8_CLIENT_PREFIXES = listOf("RMG-K")
 
-  /** The configured charset. Fails fast if [initialize] has not been called yet. */
+  @Volatile private var defaultCharset: Charset? = null
+  @PublishedApi internal val threadOverride = ThreadLocal<Charset?>()
+
+  /** The server-wide default charset, ignoring any thread-local override. */
+  val defaultValue: Charset
+    get() = checkNotNull(defaultCharset) { "ProtocolCharset has not been initialized." }
+
+  /** The active charset for the current operation, or [defaultValue] if none is scoped. */
   val value: Charset
-    get() = checkNotNull(charset) { "ProtocolCharset has not been initialized." }
+    get() = threadOverride.get() ?: defaultValue
 
   /** Called once at startup after the configuration has been read. */
   fun initialize(charset: Charset) {
-    this.charset = charset
+    this.defaultCharset = charset
   }
 
-  /** Overrides the charset for a test. Production code must use [initialize]. */
+  /** Overrides the default charset for a test. Production code must use [initialize]. */
   fun overrideForTesting(charset: Charset) {
-    this.charset = charset
+    this.defaultCharset = charset
+  }
+
+  /** Returns [Charsets.UTF_8] if [clientType] is a known UTF-8 client, otherwise [value]. */
+  fun forClient(clientType: String): Charset =
+    if (UTF8_CLIENT_PREFIXES.any { clientType.startsWith(it, ignoreCase = true) }) {
+      Charsets.UTF_8
+    } else {
+      value
+    }
+
+  /** Runs [block] with [ProtocolCharset.value] set to [charset] on the current thread. */
+  inline fun <T> withCharset(charset: Charset, block: () -> T): T {
+    val previous = threadOverride.get()
+    if (previous == charset) return block()
+    threadOverride.set(charset)
+    return try {
+      block()
+    } finally {
+      if (previous == null) threadOverride.remove() else threadOverride.set(previous)
+    }
   }
 }

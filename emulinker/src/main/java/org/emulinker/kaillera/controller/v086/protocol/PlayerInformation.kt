@@ -27,8 +27,8 @@ data class PlayerInformation(override var messageNumber: Int, val players: List<
 
   val numPlayers: Int = players.size
 
-  override val bodyBytes =
-    V086Utils.Bytes.SINGLE_BYTE + V086Utils.Bytes.INTEGER + players.sumOf { it.numBytes }
+  override val bodyBytes: Int
+    get() = V086Utils.Bytes.SINGLE_BYTE + V086Utils.Bytes.INTEGER + players.sumOf { it.numBytes }
 
   override fun writeBodyTo(buffer: ByteBuffer) {
     PlayerInformationSerializer.write(buffer, this)
@@ -44,11 +44,12 @@ data class PlayerInformation(override var messageNumber: Int, val players: List<
     val userId: Int,
     val connectionType: ConnectionType,
   ) {
-    val numBytes: Int =
-      username.getNumBytesPlusStopByte() +
-        V086Utils.Bytes.INTEGER +
-        V086Utils.Bytes.SHORT +
-        V086Utils.Bytes.SINGLE_BYTE
+    val numBytes: Int
+      get() =
+        username.getNumBytesPlusStopByte() +
+          V086Utils.Bytes.INTEGER +
+          V086Utils.Bytes.SHORT +
+          V086Utils.Bytes.SINGLE_BYTE
 
     fun writeTo(buffer: ByteBuf) {
       EmuUtil.writeString(buffer, username)
