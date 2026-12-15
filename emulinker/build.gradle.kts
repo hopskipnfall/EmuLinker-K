@@ -115,7 +115,7 @@ group = "org.emulinker"
 
 description = "EmuLinker-K"
 
-version = "1.1.0"
+version = "1.1.1"
 
 kotlin { jvmToolchain(17) }
 
