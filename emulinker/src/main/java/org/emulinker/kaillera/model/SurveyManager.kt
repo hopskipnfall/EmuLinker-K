@@ -110,7 +110,7 @@ class SurveyManager(
     val eligiblePlayers = game.players.filter { it.surveyConsent == true }
 
     if (eligiblePlayers.isNotEmpty()) {
-      if (checkStartPressed(data)) {
+      if (checkStartPressed(data, bytesPerAction)) {
         pendingSurveyGameLog =
           GameLog.newBuilder().addAllEvents(telemetryEvents).build().toByteArray()
         for (player in eligiblePlayers) {
@@ -147,7 +147,8 @@ class SurveyManager(
     )
   }
 
-  private fun checkStartPressed(data: ByteBuf): Boolean = inputParser.parse(data)?.start == true
+  private fun checkStartPressed(data: ByteBuf, bytesPerAction: Int): Boolean =
+    inputParser.hasStartPressed(data, bytesPerAction)
 
   fun handleChat(user: KailleraUser, message: String): Boolean {
     if (!isSurveyEligibleForGame) return false
@@ -156,9 +157,12 @@ class SurveyManager(
     if (user.surveyConsent == null) {
       val askedTime = user.surveyConsentAskedTimeMark
       if (askedTime != null && askedTime.elapsedNow() <= SURVEY_CONSENT_TIMEOUT) {
-        when (message.lowercase()) {
+        when (message.trim().lowercase()) {
           "y",
-          "yes" -> {
+          "yes",
+          "s",
+          "si",
+          "sí" -> {
             user.surveyConsent = true
             game.announce(EmuLang.getString("Survey.ConsentYes"), user)
             return true

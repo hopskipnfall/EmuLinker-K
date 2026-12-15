@@ -154,6 +154,21 @@ class SurveyManagerTest :
         verify(user).surveyConsent = true
       }
 
+      test("handleChat accepts Spanish yes consent responses (si, sí, s)") {
+        for (reply in listOf("si", "sí", "Sí", "s", " sí ")) {
+          val freshMark: TimeMark = TimeSource.Monotonic.markNow()
+          val user: KailleraUser = mock {
+            on { surveyConsent } doReturn null
+            on { surveyConsentAskedTimeMark } doReturn freshMark
+          }
+          val manager = newManager(mockGame)
+
+          val handled = manager.handleChat(user, reply)
+          handled.shouldBeTrue()
+          verify(user).surveyConsent = true
+        }
+      }
+
       test("handleChat accepts no consent when timemark is fresh") {
         val freshMark: TimeMark = TimeSource.Monotonic.markNow()
         val user: KailleraUser = mock {
@@ -248,23 +263,18 @@ class SurveyManagerTest :
         field.isAccessible = true
         field.set(manager, TimeSource.Monotonic.markNow() - 9.minutes)
 
-        // N64 controller data layout with format byte 0x20, and start bit set at byte 12 (0x10)
-        val data =
-          Unpooled.buffer(24).apply {
-            writeByte(0x10) // Player 1 select
-            writeByte(0x20) // Standard mode format byte
-            writeZero(10) // Pad to 12 bytes
-            writeByte(0x10) // start button pressed (index 12)
-            writeZero(11) // Pad remaining
-          }
+        // 4-byte unwrapped N64 action: [joystickY, joystickX, buttonsLow, buttonsHigh]
+        val data = Unpooled.wrappedBuffer(byteArrayOf(0x00, 0x00, 0x00, 0x10))
 
-        manager.onControllerInput(user, data, 2)
+        manager.onControllerInput(user, data, 4)
 
         verify(playingGame).announce(any(), org.mockito.kotlin.eq(user))
         data.release()
       }
 
-      test("onControllerInput checks start button and triggers survey in 8-byte mode") {
+      test(
+        "onControllerInput triggers survey when Start is pressed in a later action of a multi-action payload"
+      ) {
         val user: KailleraUser = mock {
           on { frameCount } doReturn 6
           on { surveyConsent } doReturn true
@@ -282,68 +292,22 @@ class SurveyManagerTest :
         field.isAccessible = true
         field.set(manager, TimeSource.Monotonic.markNow() - 9.minutes)
 
-        // 8-byte mode controller data layout with start bit set at byte 7 (0x10)
-        // Hex: 102100000104011000000000000000000000000000000000
+        // Two 4-byte actions (e.g. Excellent connection): frame 1 idle, frame 2 Start pressed
         val data =
-          Unpooled.buffer(24).apply {
-            writeBytes(
-              byteArrayOf(
-                0x10.toByte(),
-                0x21.toByte(),
-                0x00.toByte(),
-                0x00.toByte(),
-                0x01.toByte(),
-                0x04.toByte(),
-                0x01.toByte(),
-                0x10.toByte(),
-              )
+          Unpooled.wrappedBuffer(
+            byteArrayOf(
+              0x00,
+              0x00,
+              0x00,
+              0x00,
+              0x00,
+              0x00,
+              0x00,
+              0x10,
             )
-            writeZero(16)
-          }
+          )
 
-        manager.onControllerInput(user, data, 8) // bytesPerAction = 8
-
-        verify(playingGame).announce(any(), org.mockito.kotlin.eq(user))
-        data.release()
-      }
-
-      test("onControllerInput checks start button and triggers survey in 24-byte RAW mode") {
-        val user: KailleraUser = mock {
-          on { frameCount } doReturn 6
-          on { surveyConsent } doReturn true
-        }
-        val playingGame =
-          mock<KailleraGame> {
-            on { romName } doReturn "smash"
-            on { status } doReturn GameStatus.PLAYING
-            on { players } doReturn mutableListOf(user)
-          }
-
-        val manager = newManager(playingGame)
-
-        val field = SurveyManager::class.java.getDeclaredField("gameStartTimeMark")
-        field.isAccessible = true
-        field.set(manager, TimeSource.Monotonic.markNow() - 9.minutes)
-
-        // 24-byte RAW mode from real logs: start is bit 4 of byte 7 (0x10)
-        val data =
-          Unpooled.buffer(24).apply {
-            writeBytes(
-              byteArrayOf(
-                0x10.toByte(),
-                0x21.toByte(),
-                0x00.toByte(),
-                0x00.toByte(),
-                0x01.toByte(),
-                0x04.toByte(),
-                0x01.toByte(),
-                0x10.toByte(),
-              )
-            )
-            writeZero(16)
-          }
-
-        manager.onControllerInput(user, data, 24) // bytesPerAction = 24
+        manager.onControllerInput(user, data, 4)
 
         verify(playingGame).announce(any(), org.mockito.kotlin.eq(user))
         data.release()
@@ -368,17 +332,9 @@ class SurveyManagerTest :
         field.isAccessible = true
         field.set(manager, TimeSource.Monotonic.markNow() - 9.minutes)
 
-        // N64 controller data layout with format byte 0x20, and start bit set at byte 12 (0x10)
-        val data =
-          Unpooled.buffer(24).apply {
-            writeByte(0x10) // Player 1 select
-            writeByte(0x20) // Standard mode format byte
-            writeZero(10) // Pad to 12 bytes
-            writeByte(0x10) // start button pressed (index 12)
-            writeZero(11) // Pad remaining
-          }
+        val data = Unpooled.wrappedBuffer(byteArrayOf(0x00, 0x00, 0x00, 0x10))
 
-        manager.onControllerInput(user, data, 2)
+        manager.onControllerInput(user, data, 4)
 
         // Should return early and NOT trigger survey (never announce)
         verify(playingGame, never()).announce(any(), any())
@@ -408,16 +364,9 @@ class SurveyManagerTest :
         field.isAccessible = true
         field.set(manager, TimeSource.Monotonic.markNow() - 9.minutes)
 
-        val data =
-          Unpooled.buffer(24).apply {
-            writeByte(0x10) // Player 1 select
-            writeByte(0x20) // Standard mode format byte
-            writeZero(10) // Pad to 12 bytes
-            writeByte(0x10) // start button pressed
-            writeZero(11)
-          }
+        val data = Unpooled.wrappedBuffer(byteArrayOf(0x00, 0x00, 0x00, 0x10))
 
-        manager.onControllerInput(user, data, 2)
+        manager.onControllerInput(user, data, 4)
 
         val pendingLogField = SurveyManager::class.java.getDeclaredField("pendingSurveyGameLog")
         pendingLogField.isAccessible = true
@@ -452,16 +401,9 @@ class SurveyManagerTest :
         // 1m)
         field.set(manager, TimeSource.Monotonic.markNow() - 9.minutes)
 
-        val data =
-          Unpooled.buffer(24).apply {
-            writeByte(0x10) // Player 1 select
-            writeByte(0x20) // Standard mode format byte
-            writeZero(10) // Pad to 12 bytes
-            writeByte(0x10) // start button pressed
-            writeZero(11)
-          }
+        val data = Unpooled.wrappedBuffer(byteArrayOf(0x00, 0x00, 0x00, 0x10))
 
-        manager.onControllerInput(user, data, 2)
+        manager.onControllerInput(user, data, 4)
 
         val pendingLogField = SurveyManager::class.java.getDeclaredField("pendingSurveyGameLog")
         pendingLogField.isAccessible = true
@@ -505,16 +447,9 @@ class SurveyManagerTest :
         // Set gameStartTimeMark to 2 minutes ago so onControllerInput passes the delay check
         field.set(manager, TimeSource.Monotonic.markNow() - 9.minutes)
 
-        val data =
-          Unpooled.buffer(24).apply {
-            writeByte(0x10) // Player 1 select
-            writeByte(0x20) // Standard mode format byte
-            writeZero(10) // Pad to 12 bytes
-            writeByte(0x10) // start button pressed
-            writeZero(11)
-          }
+        val data = Unpooled.wrappedBuffer(byteArrayOf(0x00, 0x00, 0x00, 0x10))
 
-        manager.onControllerInput(user, data, 2)
+        manager.onControllerInput(user, data, 4)
 
         val pendingLogField = SurveyManager::class.java.getDeclaredField("pendingSurveyGameLog")
         pendingLogField.isAccessible = true

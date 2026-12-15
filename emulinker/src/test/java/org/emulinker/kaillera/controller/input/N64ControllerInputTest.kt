@@ -14,14 +14,8 @@ class N64ControllerInputTest :
   FunSpec({
     val parser = N64ControllerInputParser()
 
-    test("parse standard mode packet with no inputs") {
-      val data =
-        Unpooled.buffer(24).apply {
-          writeByte(0x10) // Player 1 select
-          writeByte(0x20) // Standard mode format
-          writeZero(10) // Pad header to 12 bytes
-          writeZero(12) // 3 frames of 4-byte actions (all zero)
-        }
+    test("parse single 4-byte action with no inputs") {
+      val data = Unpooled.buffer(4).apply { writeZero(4) }
 
       val frame = parser.parse(data).shouldNotBeNull()
       assertSoftly(frame) {
@@ -34,20 +28,14 @@ class N64ControllerInputTest :
       data.release()
     }
 
-    test("parse standard mode packet with buttons and joystick") {
+    test("parse single 4-byte action with buttons and joystick") {
+      // Layout: [joystickY, joystickX, buttonsLow, buttonsHigh]
       val data =
-        Unpooled.buffer(24).apply {
-          writeByte(0x10)
-          writeByte(0x20)
-          writeZero(10)
-
-          // Frame 1: A and START pressed, Joystick X = 10, Y = -20
-          writeByte(0x90) // A (0x80) + START (0x10)
-          writeByte(0x00)
-          writeByte(10)
-          writeByte(-20)
-
-          writeZero(8) // Remaining frames
+        Unpooled.buffer(4).apply {
+          writeByte(-20) // joystickY
+          writeByte(10) // joystickX
+          writeByte(0x00) // buttonsLow
+          writeByte(0x90) // buttonsHigh: A (0x80) + START (0x10)
         }
 
       val frame = parser.parse(data).shouldNotBeNull()
@@ -62,70 +50,95 @@ class N64ControllerInputTest :
       data.release()
     }
 
-    test("parse RAW mode packet with 8-byte frame size") {
+    test("joystick values with bit 0x10 set do not falsely trigger Start") {
       val data =
-        Unpooled.buffer(24).apply {
-          writeByte(0x10)
-          writeByte(0x21) // RAW mode
-          writeZero(5) // Pad header to 7 bytes
-
-          // Frame 1: START pressed (index 7), Joystick X = 1, Y = -1
-          writeByte(0x10) // buttonsHigh
+        Unpooled.buffer(4).apply {
+          writeByte(0x10) // joystickY = +16 (bit 0x10 set)
+          writeByte(0x57) // joystickX = +87 (bit 0x10 set)
           writeByte(0x00) // buttonsLow
-          writeByte(1)
-          writeByte(-1)
-          writeZero(4) // Pad frame to 8 bytes
-
-          writeZero(9) // Remaining bytes
+          writeByte(0xA0) // buttonsHigh: A (0x80) + Z (0x20), no Start
         }
 
       val frame = parser.parse(data).shouldNotBeNull()
       assertSoftly(frame) {
-        start.shouldBeTrue()
-        joystickX shouldBe 1.toByte()
-        joystickY shouldBe (-1).toByte()
+        start.shouldBeFalse()
+        a.shouldBeTrue()
+        z.shouldBeTrue()
+        joystickX shouldBe 0x57.toByte()
+        joystickY shouldBe 0x10.toByte()
       }
 
       data.release()
     }
 
-    test("parse RAW mode packet with 24-byte frame size") {
+    test("parseAll parses multiple 4-byte actions in a single payload") {
       val data =
-        Unpooled.buffer(24).apply {
-          writeByte(0x10)
-          writeByte(0x21) // RAW mode
-          writeZero(5) // Pad header to 7 bytes
-
-          // Frame 1: START pressed (index 7), Joystick X = 5, Y = 5
-          writeByte(0x10)
-          writeByte(0x00)
-          writeByte(5)
-          writeByte(5)
-          writeZero(12)
+        Unpooled.buffer(8).apply {
+          // Frame 1: idle
+          writeBytes(byteArrayOf(0x00, 0x00, 0x00, 0x00))
+          // Frame 2: Start pressed, stick (X=5, Y=-5)
+          writeBytes(byteArrayOf((-5).toByte(), 5, 0x00, 0x10))
         }
 
-      val frame = parser.parse(data).shouldNotBeNull()
-      assertSoftly(frame) {
+      val frames = parser.parseAll(data, bytesPerAction = 4)
+      frames.size shouldBe 2
+      frames[0].start.shouldBeFalse()
+      assertSoftly(frames[1]) {
         start.shouldBeTrue()
         joystickX shouldBe 5.toByte()
+        joystickY shouldBe (-5).toByte()
       }
 
       data.release()
     }
 
     test("parse invalid short packets") {
-      val data1 = Unpooled.buffer(1).apply { writeByte(0x10) }
-      parser.parse(data1).shouldBeNull()
-      data1.release()
+      for (len in 0..3) {
+        val data = Unpooled.buffer(len).apply { writeZero(len) }
+        parser.parse(data).shouldBeNull()
+        parser.parseAll(data, bytesPerAction = 4) shouldBe emptyList()
+        parser.hasStartPressed(data, bytesPerAction = 4).shouldBeFalse()
+        data.release()
+      }
+    }
 
-      val data2 =
-        Unpooled.buffer(5).apply {
-          writeByte(0x10)
-          writeByte(0x20)
-          writeZero(3)
-        }
-      parser.parse(data2).shouldBeNull()
-      data2.release()
+    test("parseAll and hasStartPressed respect non-zero readerIndex without mutating it") {
+      val data =
+        Unpooled.wrappedBuffer(
+          byteArrayOf(
+            0xFF.toByte(),
+            0xFF.toByte(), // Prefix bytes before readerIndex
+            0x00,
+            0x00,
+            0x00,
+            0x00, // Frame 1: idle
+            0x00,
+            0x00,
+            0x00,
+            0x10, // Frame 2: Start
+          )
+        )
+      data.readerIndex(2)
+
+      val frames = parser.parseAll(data, bytesPerAction = 4)
+      frames.size shouldBe 2
+      frames[0].start.shouldBeFalse()
+      frames[1].start.shouldBeTrue()
+      parser.hasStartPressed(data, bytesPerAction = 4).shouldBeTrue()
+      data.readerIndex() shouldBe 2
+
+      data.release()
+    }
+
+    test(
+      "parseAll and hasStartPressed ignore bytesPerAction smaller than 4 and trailing partial bytes"
+    ) {
+      val data = Unpooled.wrappedBuffer(byteArrayOf(0x00, 0x00, 0x00, 0x00, 0x00, 0x10))
+      parser.parseAll(data, bytesPerAction = 2) shouldBe emptyList()
+      parser.hasStartPressed(data, bytesPerAction = 2).shouldBeFalse()
+      parser.parseAll(data, bytesPerAction = 4).size shouldBe 1
+      parser.hasStartPressed(data, bytesPerAction = 4).shouldBeFalse()
+      data.release()
     }
 
     test("toString formats frame state correctly") {
@@ -199,19 +212,6 @@ class N64ControllerInputTest :
       frameMax.joystickY shouldBe 127.toByte()
     }
 
-    context("parse packets with partial frame data") {
-      withTests(nameFn = { "$it extra bytes" }, 0, 1, 2, 3) { extraBytes ->
-        val data =
-          Unpooled.buffer(12 + extraBytes).apply {
-            writeByte(0x10)
-            writeByte(0x20)
-            writeZero(10 + extraBytes)
-          }
-        parser.parse(data).shouldBeNull()
-        data.release()
-      }
-    }
-
     context("parse rmg-k Little-Endian controller inputs") {
       data class RmgKCase(
         val name: String,
@@ -236,13 +236,7 @@ class N64ControllerInputTest :
         RmgKCase("B pressed", byteArrayOf(0xFF.toByte(), 0x00, 0x00, 0x40), b = true),
         RmgKCase("L pressed", byteArrayOf(0xFF.toByte(), 0x00, 0x20, 0x00), l = true),
       ) { case ->
-        val data =
-          Unpooled.buffer(16).apply {
-            writeByte(0x10)
-            writeByte(0x20)
-            writeZero(10)
-            writeBytes(case.bytes)
-          }
+        val data = Unpooled.wrappedBuffer(case.bytes)
         val frame = parser.parse(data).shouldNotBeNull()
         assertSoftly(frame) {
           start shouldBe case.start
