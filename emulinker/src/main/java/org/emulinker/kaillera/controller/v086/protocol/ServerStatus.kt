@@ -33,12 +33,13 @@ data class ServerStatus(
 
   override val messageTypeId = ID
 
-  override val bodyBytes =
-    V086Utils.Bytes.SINGLE_BYTE +
-      V086Utils.Bytes.INTEGER +
-      V086Utils.Bytes.INTEGER +
-      users.sumOf { it.numBytes } +
-      games.sumOf { it.numBytes }
+  override val bodyBytes: Int
+    get() =
+      V086Utils.Bytes.SINGLE_BYTE +
+        V086Utils.Bytes.INTEGER +
+        V086Utils.Bytes.INTEGER +
+        users.sumOf { it.numBytes } +
+        games.sumOf { it.numBytes }
 
   override fun writeBodyTo(buffer: ByteBuffer) {
     ServerStatusSerializer.write(buffer, this)
@@ -67,16 +68,17 @@ data class ServerStatus(
         )
     }
 
-    val numBytes =
-      (username.getNumBytesPlusStopByte() +
-        // Ping.
-        V086Utils.Bytes.INTEGER +
-        // Status.
-        V086Utils.Bytes.SINGLE_BYTE +
-        // User ID.
-        V086Utils.Bytes.SHORT +
-        // Connection type.
-        V086Utils.Bytes.SINGLE_BYTE)
+    val numBytes: Int
+      get() =
+        (username.getNumBytesPlusStopByte() +
+          // Ping.
+          V086Utils.Bytes.INTEGER +
+          // Status.
+          V086Utils.Bytes.SINGLE_BYTE +
+          // User ID.
+          V086Utils.Bytes.SHORT +
+          // Connection type.
+          V086Utils.Bytes.SINGLE_BYTE)
 
     fun writeTo(buffer: ByteBuf) {
       EmuUtil.writeString(buffer, username)

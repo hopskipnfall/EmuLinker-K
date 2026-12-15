@@ -24,7 +24,8 @@ constructor(override var messageNumber: Int, val source: String, val message: St
     require(message.isNotBlank()) { "message cannot be blank" }
   }
 
-  override val bodyBytes = source.getNumBytesPlusStopByte() + message.getNumBytesPlusStopByte()
+  override val bodyBytes: Int
+    get() = source.getNumBytesPlusStopByte() + message.getNumBytesPlusStopByte()
 
   override fun writeBodyTo(buffer: ByteBuffer) {
     InformationMessageSerializer.write(buffer, this)

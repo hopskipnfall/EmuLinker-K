@@ -26,8 +26,9 @@ constructor(
 
   override val messageTypeId = ID
 
-  override val bodyBytes =
-    username.getNumBytesPlusStopByte() + V086Utils.Bytes.SHORT + message.getNumBytesPlusStopByte()
+  override val bodyBytes: Int
+    get() =
+      username.getNumBytesPlusStopByte() + V086Utils.Bytes.SHORT + message.getNumBytesPlusStopByte()
 
   override fun writeBodyTo(buffer: ByteBuffer) {
     ConnectionRejectedSerializer.write(buffer, this)
