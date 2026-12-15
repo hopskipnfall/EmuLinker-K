@@ -107,7 +107,7 @@
   <div class="breadcrumbs"><a href="../../../index.html">emulinker</a><span class="delimiter">/</span><a href="../index.html">org.emulinker.kaillera.controller.input</a><span class="delimiter">/</span><span class="current">N64ControllerInputParser</span></div>
   <div class="cover ">
     <h1 class="cover"><span>N64Controller</span><wbr></wbr><span>Input</span><wbr></wbr><span><span>Parser</span></span></h1>
-    <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">class </span><a href="index.html">N64ControllerInputParser</a></div><p class="paragraph">Parses Kaillera game data network packets into N64 controller inputs.</p><p class="paragraph">Supports both standard mode (0x20 format, 12-byte header) and RAW mode (0x21 format, 7-byte header).</p></div></div>
+    <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">class </span><a href="index.html">N64ControllerInputParser</a></div><p class="paragraph">Parses unwrapped Kaillera game data payloads into N64 controller inputs.</p><p class="paragraph">Each N64 action is 4 bytes in little-endian order: joystickY, joystickX, buttonsLow, buttonsHigh. A game data payload contains one or more 4-byte actions depending on the connection type (1 for LAN, 2 for Excellent, 3 for Good, etc.).</p></div></div>
   </div>
   <div class="tabbedcontent">
     <div class="tabs-section" tabs-section="tabs-section"><button class="section-tab" data-active="" data-togglable="CONSTRUCTOR,TYPE,PROPERTY,FUNCTION">Members</button></div>
@@ -133,7 +133,22 @@
       </div>
       <div data-togglable="FUNCTION">
         <h2 class="tableheader">Functions</h2>
-        <div class="table"><a data-name="1092752359%2FFunctions%2F-1834219614" anchor-label="parse" id="1092752359%2FFunctions%2F-1834219614" data-filterable-set=":emulinker/main"></a>
+        <div class="table"><a data-name="-2122357681%2FFunctions%2F-1834219614" anchor-label="hasStartPressed" id="-2122357681%2FFunctions%2F-1834219614" data-filterable-set=":emulinker/main"></a>
+          <div class="table-row table-row_content" data-filterable-current=":emulinker/main" data-filterable-set=":emulinker/main">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="has-start-pressed.html"><span>has</span><wbr></wbr><span>Start</span><wbr></wbr><span><span>Pressed</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-2122357681%2FFunctions%2F-1834219614"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">fun </span><a href="has-start-pressed.html"><span class="token function">hasStartPressed</span></a><span class="token punctuation">(</span><span class="parameters "><span class="parameter ">data<span class="token operator">: </span><span data-unresolved-link="io.netty.buffer/ByteBuf///PointingToDeclaration/">ByteBuf</span><span class="token punctuation">, </span></span><span class="parameter ">bytesPerAction<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-int/index.html">Int</a><span class="token operator"> = </span><span class="token constant">4</span></span></span><span class="token punctuation">)</span><span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-boolean/index.html">Boolean</a></div><div class="brief "><p class="paragraph">Returns whether any action in <a href="has-start-pressed.html">data</a> has the Start button pressed, without allocating frame objects on the game-data hot path.</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="1092752359%2FFunctions%2F-1834219614" anchor-label="parse" id="1092752359%2FFunctions%2F-1834219614" data-filterable-set=":emulinker/main"></a>
           <div class="table-row table-row_content" data-filterable-current=":emulinker/main" data-filterable-set=":emulinker/main">
             <div class="main-subrow keyValue ">
               <div class=""><span class="inline-flex">
@@ -143,7 +158,22 @@
                   </span></span></div>
               <div>
                 <div class="title">
-                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">fun </span><a href="parse.html"><span class="token function">parse</span></a><span class="token punctuation">(</span><span class="parameters "><span class="parameter ">data<span class="token operator">: </span><span data-unresolved-link="io.netty.buffer/ByteBuf///PointingToDeclaration/">ByteBuf</span></span></span><span class="token punctuation">)</span><span class="token operator">: </span><a href="../-n64-controller-frame/index.html">N64ControllerFrame</a><span class="token operator">?</span></div><div class="brief "><p class="paragraph">Parses the N64 controller input frame from a Kaillera game data network packet. Returns null if the packet is invalid or too short.</p></div></div></div>
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">fun </span><a href="parse.html"><span class="token function">parse</span></a><span class="token punctuation">(</span><span class="parameters "><span class="parameter ">data<span class="token operator">: </span><span data-unresolved-link="io.netty.buffer/ByteBuf///PointingToDeclaration/">ByteBuf</span></span></span><span class="token punctuation">)</span><span class="token operator">: </span><a href="../-n64-controller-frame/index.html">N64ControllerFrame</a><span class="token operator">?</span></div><div class="brief "><p class="paragraph">Parses the first N64 controller input frame from an unwrapped Kaillera game data payload. Returns null if the payload is shorter than 4 bytes.</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="1414454139%2FFunctions%2F-1834219614" anchor-label="parseAll" id="1414454139%2FFunctions%2F-1834219614" data-filterable-set=":emulinker/main"></a>
+          <div class="table-row table-row_content" data-filterable-current=":emulinker/main" data-filterable-set=":emulinker/main">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="parse-all.html"><span>parse</span><wbr></wbr><span><span>All</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="1414454139%2FFunctions%2F-1834219614"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">fun </span><a href="parse-all.html"><span class="token function">parseAll</span></a><span class="token punctuation">(</span><span class="parameters "><span class="parameter ">data<span class="token operator">: </span><span data-unresolved-link="io.netty.buffer/ByteBuf///PointingToDeclaration/">ByteBuf</span><span class="token punctuation">, </span></span><span class="parameter ">bytesPerAction<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-int/index.html">Int</a><span class="token operator"> = </span><span class="token constant">4</span></span></span><span class="token punctuation">)</span><span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.collections/-list/index.html">List</a><span class="token operator">&lt;</span><a href="../-n64-controller-frame/index.html">N64ControllerFrame</a><span class="token operator">&gt;</span></div><div class="brief "><p class="paragraph">Parses all 4-byte N64 controller frames contained in <a href="parse-all.html">data</a>.</p></div></div></div>
                 </div>
               </div>
             </div>
