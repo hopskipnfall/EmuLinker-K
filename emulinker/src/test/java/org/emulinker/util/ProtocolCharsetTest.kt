@@ -22,6 +22,9 @@ class ProtocolCharsetTest :
       ProtocolCharset.forClient("rmg-k vdev-1234") shouldBe Charsets.UTF_8
       ProtocolCharset.forClient("MAMEUI++ 0.132u1 (Jun 20 2009)") shouldBe win1252
       ProtocolCharset.forClient("Project 64k 0.13 (01 Aug 2003)") shouldBe win1252
+      ProtocolCharset.withCharset(Charsets.UTF_8) {
+        ProtocolCharset.forClient("MAMEUI++ 0.132u1 (Jun 20 2009)") shouldBe win1252
+      }
     }
 
     test("withCharset scopes ProtocolCharset.value and restores on exit or exception") {
@@ -89,6 +92,15 @@ class ProtocolCharsetTest :
         val parsed = UserInformation.UserInformationSerializer.read(buf, 0).getOrThrow()
         parsed.username shouldBe "Señor"
         parsed.clientType shouldBe "MAMEUI++ 0.132u1"
+      } finally {
+        buf.release()
+      }
+    }
+
+    test("UserInformation fails cleanly when username has no null terminator") {
+      val buf = Unpooled.wrappedBuffer("NoNullTerminator".toByteArray(Charsets.UTF_8))
+      try {
+        UserInformation.UserInformationSerializer.read(buf, 0).isFailure shouldBe true
       } finally {
         buf.release()
       }

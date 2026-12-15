@@ -36,12 +36,12 @@ object ProtocolCharset {
     this.defaultCharset = charset
   }
 
-  /** Returns [Charsets.UTF_8] if [clientType] is a known UTF-8 client, otherwise [value]. */
+  /** Returns [Charsets.UTF_8] if [clientType] is a known UTF-8 client, otherwise [defaultValue]. */
   fun forClient(clientType: String): Charset =
     if (UTF8_CLIENT_PREFIXES.any { clientType.startsWith(it, ignoreCase = true) }) {
       Charsets.UTF_8
     } else {
-      value
+      defaultValue
     }
 
   /** Runs [block] with [ProtocolCharset.value] set to [charset] on the current thread. */

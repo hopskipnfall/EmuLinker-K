@@ -188,7 +188,6 @@ class Utf8ClientE2ETest : FunSpec(), KoinComponent {
 
   init {
     beforeEach {
-      ProtocolCharset.overrideForTesting(win1252)
       clientCharsets.clear()
       clientQueues.clear()
       startKoin {
@@ -200,6 +199,7 @@ class Utf8ClientE2ETest : FunSpec(), KoinComponent {
         )
       }
       controller = get()
+      ProtocolCharset.overrideForTesting(win1252)
       channel = EmbeddedChannel(controller)
     }
 

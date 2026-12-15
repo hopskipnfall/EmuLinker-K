@@ -52,14 +52,13 @@ constructor(
         return parseFailure("Failed byte count validation!")
       }
       val nullIdx = buffer.bytesBefore(0x00.toByte())
+      if (nullIdx < 0) {
+        return parseFailure("Failed byte count validation!")
+      }
       val usernameBytes =
-        if (nullIdx >= 0) {
-          ByteArray(nullIdx).also {
-            buffer.readBytes(it)
-            buffer.skipBytes(1)
-          }
-        } else {
-          ByteArray(buffer.readableBytes()).also { buffer.readBytes(it) }
+        ByteArray(nullIdx).also {
+          buffer.readBytes(it)
+          buffer.skipBytes(1)
         }
       if (buffer.readableBytes() < 3) {
         return parseFailure("Failed byte count validation!")

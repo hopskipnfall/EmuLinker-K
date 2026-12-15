@@ -14,6 +14,7 @@ import org.emulinker.kaillera.model.UserStatus
 import org.emulinker.kaillera.model.event.ConnectedEvent
 import org.emulinker.kaillera.model.event.UserEvent
 import org.emulinker.kaillera.model.exception.LoginException
+import org.emulinker.util.ProtocolCharset
 
 class ACKAction(private val flags: RuntimeFlags) :
   V086Action<ClientAck>, V086UserEventHandler<UserEvent> {
@@ -115,36 +116,38 @@ class ACKAction(private val flags: RuntimeFlags) :
     // I'm shooting for a max
     // packet size of 1500 bytes, but since kaillera sends 3 messages per packet, the max size for a
     // single message should be 500
-    var counter = 0
-    var sent = false
-    var usersSubList = mutableListOf<ServerStatus.User>()
-    var gamesSubList = mutableListOf<ServerStatus.Game>()
-    while (users.isNotEmpty()) {
-      val user = users.removeFirst()
-      if (counter + user.numBytes >= 300) {
-        sendServerStatus(clientHandler, usersSubList, gamesSubList, counter)
-        usersSubList = mutableListOf()
-        gamesSubList = mutableListOf()
-        counter = 0
-        sent = true
+    ProtocolCharset.withCharset(clientHandler.charset) {
+      var counter = 0
+      var sent = false
+      var usersSubList = mutableListOf<ServerStatus.User>()
+      var gamesSubList = mutableListOf<ServerStatus.Game>()
+      while (users.isNotEmpty()) {
+        val user = users.removeFirst()
+        if (counter + user.numBytes >= 300) {
+          sendServerStatus(clientHandler, usersSubList, gamesSubList, counter)
+          usersSubList = mutableListOf()
+          gamesSubList = mutableListOf()
+          counter = 0
+          sent = true
+        }
+        counter += user.numBytes
+        usersSubList.add(user)
       }
-      counter += user.numBytes
-      usersSubList.add(user)
-    }
-    while (games.isNotEmpty()) {
-      val game = games.removeFirst()
-      if (counter + game.numBytes >= 300) {
-        sendServerStatus(clientHandler, usersSubList, gamesSubList, counter)
-        usersSubList = mutableListOf()
-        gamesSubList = mutableListOf()
-        counter = 0
-        sent = true
+      while (games.isNotEmpty()) {
+        val game = games.removeFirst()
+        if (counter + game.numBytes >= 300) {
+          sendServerStatus(clientHandler, usersSubList, gamesSubList, counter)
+          usersSubList = mutableListOf()
+          gamesSubList = mutableListOf()
+          counter = 0
+          sent = true
+        }
+        counter += game.numBytes
+        gamesSubList.add(game)
       }
-      counter += game.numBytes
-      gamesSubList.add(game)
-    }
-    if (usersSubList.isNotEmpty() || gamesSubList.isNotEmpty() || !sent) {
-      sendServerStatus(clientHandler, usersSubList, gamesSubList, counter)
+      if (usersSubList.isNotEmpty() || gamesSubList.isNotEmpty() || !sent) {
+        sendServerStatus(clientHandler, usersSubList, gamesSubList, counter)
+      }
     }
   }
 
