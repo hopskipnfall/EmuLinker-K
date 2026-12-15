@@ -95,15 +95,30 @@ class N64ControllerInputParser {
 
   /** Parses all 4-byte N64 controller frames contained in [data]. */
   fun parseAll(data: ByteBuf, bytesPerAction: Int = 4): List<N64ControllerFrame> {
-    if (bytesPerAction < 4 || data.readableBytes() < 4) return emptyList()
+    if (bytesPerAction < 4 || data.readableBytes() < bytesPerAction) return emptyList()
     val frames = mutableListOf<N64ControllerFrame>()
     var offset = data.readerIndex()
     val end = data.writerIndex()
-    while (offset + 4 <= end) {
+    while (offset + bytesPerAction <= end) {
       frames.add(parseAt(data, offset))
       offset += bytesPerAction
     }
     return frames
+  }
+
+  /**
+   * Returns whether any action in [data] has the Start button pressed, without allocating frame
+   * objects on the game-data hot path.
+   */
+  fun hasStartPressed(data: ByteBuf, bytesPerAction: Int = 4): Boolean {
+    if (bytesPerAction < 4 || data.readableBytes() < bytesPerAction) return false
+    var offset = data.readerIndex()
+    val end = data.writerIndex()
+    while (offset + bytesPerAction <= end) {
+      if ((data.getByte(offset + 3).toInt() and 0x10) != 0) return true
+      offset += bytesPerAction
+    }
+    return false
   }
 
   private fun parseAt(data: ByteBuf, offset: Int): N64ControllerFrame {

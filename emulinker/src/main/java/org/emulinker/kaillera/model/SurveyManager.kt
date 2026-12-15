@@ -148,7 +148,7 @@ class SurveyManager(
   }
 
   private fun checkStartPressed(data: ByteBuf, bytesPerAction: Int): Boolean =
-    inputParser.parseAll(data, bytesPerAction).any { it.start }
+    inputParser.hasStartPressed(data, bytesPerAction)
 
   fun handleChat(user: KailleraUser, message: String): Boolean {
     if (!isSurveyEligibleForGame) return false

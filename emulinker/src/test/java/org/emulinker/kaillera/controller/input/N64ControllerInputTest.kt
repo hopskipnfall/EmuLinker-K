@@ -97,8 +97,48 @@ class N64ControllerInputTest :
         val data = Unpooled.buffer(len).apply { writeZero(len) }
         parser.parse(data).shouldBeNull()
         parser.parseAll(data, bytesPerAction = 4) shouldBe emptyList()
+        parser.hasStartPressed(data, bytesPerAction = 4).shouldBeFalse()
         data.release()
       }
+    }
+
+    test("parseAll and hasStartPressed respect non-zero readerIndex without mutating it") {
+      val data =
+        Unpooled.wrappedBuffer(
+          byteArrayOf(
+            0xFF.toByte(),
+            0xFF.toByte(), // Prefix bytes before readerIndex
+            0x00,
+            0x00,
+            0x00,
+            0x00, // Frame 1: idle
+            0x00,
+            0x00,
+            0x00,
+            0x10, // Frame 2: Start
+          )
+        )
+      data.readerIndex(2)
+
+      val frames = parser.parseAll(data, bytesPerAction = 4)
+      frames.size shouldBe 2
+      frames[0].start.shouldBeFalse()
+      frames[1].start.shouldBeTrue()
+      parser.hasStartPressed(data, bytesPerAction = 4).shouldBeTrue()
+      data.readerIndex() shouldBe 2
+
+      data.release()
+    }
+
+    test(
+      "parseAll and hasStartPressed ignore bytesPerAction smaller than 4 and trailing partial bytes"
+    ) {
+      val data = Unpooled.wrappedBuffer(byteArrayOf(0x00, 0x00, 0x00, 0x00, 0x00, 0x10))
+      parser.parseAll(data, bytesPerAction = 2) shouldBe emptyList()
+      parser.hasStartPressed(data, bytesPerAction = 2).shouldBeFalse()
+      parser.parseAll(data, bytesPerAction = 4).size shouldBe 1
+      parser.hasStartPressed(data, bytesPerAction = 4).shouldBeFalse()
+      data.release()
     }
 
     test("toString formats frame state correctly") {
