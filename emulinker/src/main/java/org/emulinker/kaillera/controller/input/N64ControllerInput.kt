@@ -76,56 +76,46 @@ class N64ControllerFrame(
 }
 
 /**
- * Parses Kaillera game data network packets into N64 controller inputs.
+ * Parses unwrapped Kaillera game data payloads into N64 controller inputs.
  *
- * Supports both standard mode (0x20 format, 12-byte header) and RAW mode (0x21 format, 7-byte
- * header).
+ * Each N64 action is 4 bytes in little-endian order:
+ * [joystickY, joystickX, buttonsLow, buttonsHigh]. A game data payload contains one or more 4-byte
+ * actions depending on the connection type (1 for LAN, 2 for Excellent, 3 for Good, etc.).
  */
 class N64ControllerInputParser {
   /**
-   * Parses the N64 controller input frame from a Kaillera game data network packet. Returns null if
-   * the packet is invalid or too short.
+   * Parses the first N64 controller input frame from an unwrapped Kaillera game data payload.
+   * Returns null if the payload is shorter than 4 bytes.
    */
   fun parse(data: ByteBuf): N64ControllerFrame? {
-    if (data.readableBytes() < 2) return null
-
-    val formatByte = data.getByte(data.readerIndex() + 1).toInt() and 0xFF
-    val isRaw = (formatByte == 0x21)
-    val headerSize = if (isRaw) 7 else 12
-
-    if (data.readableBytes() < headerSize + 4) return null
-
-    val offset = data.readerIndex() + headerSize
-    if (offset + 3 < data.writerIndex()) {
-      val b0 = data.getByte(offset).toInt() and 0xFF
-      val b1 = data.getByte(offset + 1).toInt() and 0xFF
-      val b2 = data.getByte(offset + 2).toInt() and 0xFF
-      val b3 = data.getByte(offset + 3).toInt() and 0xFF
-
-      val littleEndian = isLittleEndian(b0, b1, b2, b3)
-
-      val buttonsHigh = if (littleEndian) b3 else b0
-      val buttonsLow = if (littleEndian) b2 else b1
-      val joystickX = if (littleEndian) b1.toByte() else b2.toByte()
-      val joystickY = if (littleEndian) b0.toByte() else b3.toByte()
-
-      return N64ControllerFrame(buttonsHigh, buttonsLow, joystickX, joystickY)
-    }
-    return null
+    if (data.readableBytes() < 4) return null
+    val offset = data.readerIndex()
+    return parseAt(data, offset)
   }
 
-  private fun isLittleEndian(b0: Int, b1: Int, b2: Int, b3: Int): Boolean {
-    // rmg-k and Little-Endian emulators transmit frames in [joystickY, joystickX, buttonsLow,
-    // buttonsHigh] order.
-    // b0 is joystickY (often 0xFF or 0xFE when idle) and b1 is joystickX (0x00).
-    if ((b0 == 0xFF || b0 == 0xFE) && b1 == 0x00) return true
-
-    // When b0 and b1 are 0x00, check if b3 has high-byte button bits or b2 has low-byte button
-    // bits.
-    if (b0 == 0x00 && b1 == 0x00 && (b3 != 0x00 || (b2 and 0x3F) != 0) && (b2 and 0xC0) == 0) {
-      return true
+  /** Parses all 4-byte N64 controller frames contained in [data]. */
+  fun parseAll(data: ByteBuf, bytesPerAction: Int = 4): List<N64ControllerFrame> {
+    if (bytesPerAction < 4 || data.readableBytes() < 4) return emptyList()
+    val frames = mutableListOf<N64ControllerFrame>()
+    var offset = data.readerIndex()
+    val end = data.writerIndex()
+    while (offset + 4 <= end) {
+      frames.add(parseAt(data, offset))
+      offset += bytesPerAction
     }
+    return frames
+  }
 
-    return false
+  private fun parseAt(data: ByteBuf, offset: Int): N64ControllerFrame {
+    val b0 = data.getByte(offset)
+    val b1 = data.getByte(offset + 1)
+    val b2 = data.getByte(offset + 2).toInt() and 0xFF
+    val b3 = data.getByte(offset + 3).toInt() and 0xFF
+    return N64ControllerFrame(
+      buttonsHigh = b3,
+      buttonsLow = b2,
+      joystickX = b1,
+      joystickY = b0,
+    )
   }
 }
