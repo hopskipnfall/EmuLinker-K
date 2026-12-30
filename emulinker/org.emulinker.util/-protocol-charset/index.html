@@ -107,14 +107,29 @@
   <div class="breadcrumbs"><a href="../../../index.html">emulinker</a><span class="delimiter">/</span><a href="../index.html">org.emulinker.util</a><span class="delimiter">/</span><span class="current">ProtocolCharset</span></div>
   <div class="cover ">
     <h1 class="cover"><span>Protocol</span><wbr></wbr><span><span>Charset</span></span></h1>
-    <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">object </span><a href="index.html">ProtocolCharset</a></div><p class="paragraph">The character set used to encode and decode every string on the wire (user names, chat, game names, ...).</p><p class="paragraph">This is process-wide configuration: it is set once at startup from <code class="lang-kotlin">emulinker.charset</code> and never changes while the server runs. It is held here, instead of being injected, because wire messages and their serializers are plain objects created far from the dependency graph. Everything that needs the charset reads <a href="value.html">value</a>; nothing else should store its own copy.</p></div></div>
+    <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">object </span><a href="index.html">ProtocolCharset</a></div><p class="paragraph">The character set used to encode and decode strings on the wire (user names, chat, game names, ...).</p><p class="paragraph">The server-wide default is set once at startup from <code class="lang-kotlin">emulinker.charset</code>. Clients known to speak UTF-8 (such as RMG-K) can be scoped per-packet via <a href="with-charset.html">withCharset</a> so a single server can talk UTF-8 to modern clients and the configured legacy codepage to older Win32 clients at the same time. Everything that needs the active charset reads <a href="value.html">value</a>; nothing else should store its own copy.</p></div></div>
   </div>
   <div class="tabbedcontent">
     <div class="tabs-section" tabs-section="tabs-section"><button class="section-tab" data-active="" data-togglable="CONSTRUCTOR,TYPE,PROPERTY,FUNCTION">Members</button></div>
     <div class="tabs-section-body">
       <div data-togglable="PROPERTY">
         <h2 class="tableheader">Properties</h2>
-        <div class="table"><a data-name="-828965424%2FProperties%2F-1834219614" anchor-label="value" id="-828965424%2FProperties%2F-1834219614" data-filterable-set=":emulinker/main"></a>
+        <div class="table"><a data-name="1088932649%2FProperties%2F-1834219614" anchor-label="defaultValue" id="1088932649%2FProperties%2F-1834219614" data-filterable-set=":emulinker/main"></a>
+          <div class="table-row table-row_content" data-filterable-current=":emulinker/main" data-filterable-set=":emulinker/main">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="default-value.html"><span>default</span><wbr></wbr><span><span>Value</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="1088932649%2FProperties%2F-1834219614"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">val </span><a href="default-value.html">defaultValue</a><span class="token operator">: </span><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/charset/Charset.html">Charset</a></div><div class="brief "><p class="paragraph">The server-wide default charset, ignoring any thread-local override.</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-828965424%2FProperties%2F-1834219614" anchor-label="value" id="-828965424%2FProperties%2F-1834219614" data-filterable-set=":emulinker/main"></a>
           <div class="table-row table-row_content" data-filterable-current=":emulinker/main" data-filterable-set=":emulinker/main">
             <div class="main-subrow keyValue ">
               <div class=""><span class="inline-flex">
@@ -124,7 +139,7 @@
                   </span></span></div>
               <div>
                 <div class="title">
-                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">val </span><a href="value.html">value</a><span class="token operator">: </span><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/charset/Charset.html">Charset</a></div><div class="brief "><p class="paragraph">The configured charset. Fails fast if <a href="initialize.html">initialize</a> has not been called yet.</p></div></div></div>
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">val </span><a href="value.html">value</a><span class="token operator">: </span><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/charset/Charset.html">Charset</a></div><div class="brief "><p class="paragraph">The active charset for the current operation, or <a href="default-value.html">defaultValue</a> if none is scoped.</p></div></div></div>
                 </div>
               </div>
             </div>
@@ -133,7 +148,22 @@
       </div>
       <div data-togglable="FUNCTION">
         <h2 class="tableheader">Functions</h2>
-        <div class="table"><a data-name="-1684419355%2FFunctions%2F-1834219614" anchor-label="initialize" id="-1684419355%2FFunctions%2F-1834219614" data-filterable-set=":emulinker/main"></a>
+        <div class="table"><a data-name="1921088887%2FFunctions%2F-1834219614" anchor-label="forClient" id="1921088887%2FFunctions%2F-1834219614" data-filterable-set=":emulinker/main"></a>
+          <div class="table-row table-row_content" data-filterable-current=":emulinker/main" data-filterable-set=":emulinker/main">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="for-client.html"><span>for</span><wbr></wbr><span><span>Client</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="1921088887%2FFunctions%2F-1834219614"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">fun </span><a href="for-client.html"><span class="token function">forClient</span></a><span class="token punctuation">(</span><span class="parameters "><span class="parameter ">clientType<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-string/index.html">String</a></span></span><span class="token punctuation">)</span><span class="token operator">: </span><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/charset/Charset.html">Charset</a></div><div class="brief "><p class="paragraph">Returns <a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.text/-charsets/-u-t-f_8.html">Charsets.UTF_8</a> if <a href="for-client.html">clientType</a> is a known UTF-8 client, otherwise <a href="default-value.html">defaultValue</a>.</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-1684419355%2FFunctions%2F-1834219614" anchor-label="initialize" id="-1684419355%2FFunctions%2F-1834219614" data-filterable-set=":emulinker/main"></a>
           <div class="table-row table-row_content" data-filterable-current=":emulinker/main" data-filterable-set=":emulinker/main">
             <div class="main-subrow keyValue ">
               <div class=""><span class="inline-flex">
@@ -158,7 +188,22 @@
                   </span></span></div>
               <div>
                 <div class="title">
-                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">fun </span><a href="override-for-testing.html"><span class="token function">overrideForTesting</span></a><span class="token punctuation">(</span><span class="parameters "><span class="parameter ">charset<span class="token operator">: </span><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/charset/Charset.html">Charset</a></span></span><span class="token punctuation">)</span></div><div class="brief "><p class="paragraph">Overrides the charset for a test. Production code must use <a href="initialize.html">initialize</a>.</p></div></div></div>
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">fun </span><a href="override-for-testing.html"><span class="token function">overrideForTesting</span></a><span class="token punctuation">(</span><span class="parameters "><span class="parameter ">charset<span class="token operator">: </span><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/charset/Charset.html">Charset</a></span></span><span class="token punctuation">)</span></div><div class="brief "><p class="paragraph">Overrides the default charset for a test. Production code must use <a href="initialize.html">initialize</a>.</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-1721127407%2FFunctions%2F-1834219614" anchor-label="withCharset" id="-1721127407%2FFunctions%2F-1834219614" data-filterable-set=":emulinker/main"></a>
+          <div class="table-row table-row_content" data-filterable-current=":emulinker/main" data-filterable-set=":emulinker/main">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="with-charset.html"><span>with</span><wbr></wbr><span><span>Charset</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-1721127407%2FFunctions%2F-1834219614"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":emulinker/main"><div class="symbol monospace"><span class="token keyword">inline </span><span class="token keyword">fun </span><span class="token operator">&lt;</span><a href="with-charset.html">T</a><span class="token operator">&gt; </span><a href="with-charset.html"><span class="token function">withCharset</span></a><span class="token punctuation">(</span><span class="parameters "><span class="parameter ">charset<span class="token operator">: </span><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/charset/Charset.html">Charset</a><span class="token punctuation">, </span></span><span class="parameter ">block<span class="token operator">: </span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token operator"> -&gt; </span><a href="with-charset.html">T</a></span></span><span class="token punctuation">)</span><span class="token operator">: </span><a href="with-charset.html">T</a></div><div class="brief "><p class="paragraph">Runs <a href="with-charset.html">block</a> with <a href="value.html">ProtocolCharset.value</a> set to <a href="with-charset.html">charset</a> on the current thread.</p></div></div></div>
                 </div>
               </div>
             </div>
