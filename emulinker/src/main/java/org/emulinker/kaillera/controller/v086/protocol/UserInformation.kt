@@ -8,6 +8,7 @@ import org.emulinker.kaillera.controller.v086.V086Utils.getNumBytesPlusStopByte
 import org.emulinker.kaillera.model.ConnectionType
 import org.emulinker.util.EmuUtil
 import org.emulinker.util.EmuUtil.readString
+import org.emulinker.util.ProtocolCharset
 
 /**
  * Message sent from the client when a user joins the server to indicate [username], [clientType],
@@ -25,10 +26,11 @@ constructor(
 ) : V086Message(), ClientMessage {
   override val messageTypeId = ID
 
-  override val bodyBytes: Int =
-    username.getNumBytesPlusStopByte() +
-      clientType.getNumBytesPlusStopByte() +
-      V086Utils.Bytes.SINGLE_BYTE
+  override val bodyBytes: Int
+    get() =
+      username.getNumBytesPlusStopByte() +
+        clientType.getNumBytesPlusStopByte() +
+        V086Utils.Bytes.SINGLE_BYTE
 
   override fun writeBodyTo(buffer: ByteBuffer) {
     UserInformationSerializer.write(buffer, this)
@@ -49,7 +51,15 @@ constructor(
       if (buffer.readableBytes() < 5) {
         return parseFailure("Failed byte count validation!")
       }
-      val userName = buffer.readString()
+      val nullIdx = buffer.bytesBefore(0x00.toByte())
+      if (nullIdx < 0) {
+        return parseFailure("Failed byte count validation!")
+      }
+      val usernameBytes =
+        ByteArray(nullIdx).also {
+          buffer.readBytes(it)
+          buffer.skipBytes(1)
+        }
       if (buffer.readableBytes() < 3) {
         return parseFailure("Failed byte count validation!")
       }
@@ -58,6 +68,7 @@ constructor(
         return parseFailure("Failed byte count validation!")
       }
       val connectionType = buffer.readByte()
+      val userName = String(usernameBytes, ProtocolCharset.forClient(clientType))
       return Result.success(
         UserInformation(
           messageNumber,

@@ -7,6 +7,7 @@ import com.google.common.flogger.FluentLogger
 import io.netty.buffer.ByteBuf
 import io.netty.channel.socket.DatagramPacket
 import java.net.InetSocketAddress
+import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
@@ -39,6 +40,7 @@ import org.emulinker.util.EmuUtil.dumpToByteArray
 import org.emulinker.util.EmuUtil.timeKt
 import org.emulinker.util.FastGameDataCache
 import org.emulinker.util.GameDataCache
+import org.emulinker.util.ProtocolCharset
 import org.emulinker.util.stripFromProdBinary
 
 class V086ClientHandler(
@@ -54,6 +56,9 @@ class V086ClientHandler(
 
   /** Mutex ensuring that only one packet is processed at a time for this [V086ClientHandler]. */
   private val sendMutex = Object()
+
+  /** Wire charset for this client; upgraded to UTF-8 at login for known UTF-8 clients. */
+  @Volatile var charset: Charset = ProtocolCharset.defaultValue
 
   var remoteSocketAddress: InetSocketAddress? = null
     private set
@@ -170,7 +175,7 @@ class V086ClientHandler(
   private fun handleReceivedInternal(buffer: ByteBuf) {
     val inBundle: V086Bundle =
       try {
-        V086Bundle.parse(buffer, lastMessageNumber)
+        ProtocolCharset.withCharset(charset) { V086Bundle.parse(buffer, lastMessageNumber) }
       } catch (e: ParseException) {
         buffer.resetReaderIndex()
         logger
@@ -399,7 +404,7 @@ class V086ClientHandler(
         numToSend = lastMessageBuffer.fill(outMessages, numToSend)
         val outBundle = V086Bundle.Multi(outMessages, numToSend)
         stripFromProdBinary { logger.atFinest().log("<- TO P%d: (RESEND)", user.id) }
-        outBundle.writeTo(buf)
+        ProtocolCharset.withCharset(charset) { outBundle.writeTo(buf) }
         combinedKailleraController.send(DatagramPacket(buf, remoteSocketAddress!!))
         clientResponseMeter?.mark()
       } catch (e: Throwable) {
@@ -419,7 +424,7 @@ class V086ClientHandler(
         numToSend = lastMessageBuffer.fill(outMessages, numToSend)
         val outBundle = V086Bundle.Multi(outMessages, numToSend)
         stripFromProdBinary { logger.atFinest().log("<- TO P%d: %s", user.id, outMessage) }
-        outBundle.writeTo(buf)
+        ProtocolCharset.withCharset(charset) { outBundle.writeTo(buf) }
         combinedKailleraController.send(DatagramPacket(buf, remoteSocketAddress!!))
         clientResponseMeter?.mark()
       } catch (e: Throwable) {

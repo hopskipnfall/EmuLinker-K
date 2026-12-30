@@ -37,11 +37,12 @@ data class UserJoined(
     require(ping in 0.milliseconds..2048.milliseconds) { "Ping out of acceptable range: $ping" }
   }
 
-  override val bodyBytes =
-    username.getNumBytesPlusStopByte() +
-      V086Utils.Bytes.SHORT +
-      V086Utils.Bytes.INTEGER +
-      V086Utils.Bytes.SINGLE_BYTE
+  override val bodyBytes: Int
+    get() =
+      username.getNumBytesPlusStopByte() +
+        V086Utils.Bytes.SHORT +
+        V086Utils.Bytes.INTEGER +
+        V086Utils.Bytes.SINGLE_BYTE
 
   override fun writeBodyTo(buffer: ByteBuffer) {
     UserJoinedSerializer.write(buffer, this)

@@ -10,6 +10,7 @@ import org.emulinker.kaillera.controller.v086.protocol.UserInformation
 import org.emulinker.kaillera.controller.v086.protocol.UserJoined
 import org.emulinker.kaillera.model.KailleraUser
 import org.emulinker.kaillera.model.event.UserJoinedEvent
+import org.emulinker.util.ProtocolCharset
 
 class LoginAction : V086Action<UserInformation>, V086ServerEventHandler<UserJoinedEvent> {
   override fun toString() = "LoginAction"
@@ -17,6 +18,7 @@ class LoginAction : V086Action<UserInformation>, V086ServerEventHandler<UserJoin
   @Throws(FatalActionException::class)
   override fun performAction(message: UserInformation, clientHandler: V086ClientHandler) {
     val user: KailleraUser = clientHandler.user
+    clientHandler.charset = ProtocolCharset.forClient(message.clientType)
     user.name = message.username
     user.clientType = message.clientType
     user.socketAddress = clientHandler.remoteSocketAddress
